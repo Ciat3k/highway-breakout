@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { StyleSheet, Text } from 'react-native';
+import { StyleSheet, Text, useWindowDimensions } from 'react-native';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -22,6 +22,7 @@ export interface CalloutData {
 
 /** Short banner in the middle of the road: pops in, holds, fades out. */
 export function Callout({ data, top }: { data: CalloutData | null; top: number }) {
+  const { width } = useWindowDimensions();
   const show = useSharedValue(0);
   const pop = useSharedValue(0);
 
@@ -42,12 +43,15 @@ export function Callout({ data, top }: { data: CalloutData | null; top: number }
   }));
 
   if (!data) return null;
+  // Long messages get a smaller font so they stay on one line on narrow phones.
+  const base = data.big ? 42 : 34;
+  const fontSize = Math.min(base, Math.floor((width - 56) / (data.text.length * 0.84)));
   return (
     <Animated.View pointerEvents="none" style={[styles.wrap, { top }, style]}>
       <Text
         numberOfLines={1}
         adjustsFontSizeToFit
-        style={[styles.text, data.big && styles.big, { color: data.color, textShadowColor: data.color }]}
+        style={[styles.text, { fontSize, color: data.color, textShadowColor: data.color }]}
       >
         {data.text}
       </Text>
@@ -73,7 +77,6 @@ const styles = StyleSheet.create({
     textShadowRadius: 14,
     textShadowOffset: { width: 0, height: 0 },
   },
-  big: { fontSize: 42 },
   sub: {
     alignSelf: 'stretch',
     marginTop: 2,

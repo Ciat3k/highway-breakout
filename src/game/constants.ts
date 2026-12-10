@@ -75,6 +75,14 @@ export const TRAFFIC_LANE_CHANGE_CHANCE = 0.25;
 export const SECRET_COOKIE_AFTER_M = 700;
 export const SECRET_COOKIE_CHANCE = 0.04;
 
+// Chase gates: a gantry with 1-2 lanes closed; a clean pass pushes the police back.
+export const GATE_FIRST_M = 180;
+export const GATE_EVERY_MIN_M = 300;
+export const GATE_EVERY_RAND_M = 200;
+export const GATE_GAP_BONUS = 0.2;
+export const GATE_COINS = 5;
+export const GATE_GAP_PENALTY = 0.38;
+
 // Coins: short trails in the open lane.
 export const COIN_TRAIL_CHANCE = 0.5;
 
@@ -101,6 +109,7 @@ const POOL_KINDS: ObstacleKind[] = [
   'bonus', 'bonus',
   'coin', 'coin', 'coin', 'coin', 'coin', 'coin', 'coin', 'coin', 'coin', 'coin', 'coin', 'coin',
   'cookie',
+  'gate',
 ];
 
 export function isPickup(kind: ObstacleKind): boolean {
@@ -119,6 +128,8 @@ export function createObstaclePool(): ObstacleSlot[] {
     signalT: 0,
     signalDir: 0,
     laneChanged: false,
+    mask: 0,
+    gateState: 0,
   }));
 }
 
@@ -149,6 +160,9 @@ export function obstacleSize(kind: ObstacleKind, layout: GameLayout): { w: numbe
       return { w: layout.laneW * 0.92, h: layout.carH * 1.7 };
     case 'coin':
       return { w: layout.laneW * 0.3, h: layout.laneW * 0.3 };
+    case 'gate':
+      // Collision band of the barriers; the gantry above it is decoration.
+      return { w: layout.roadWidth, h: layout.laneW * 0.36 };
     case 'cookie':
       return { w: layout.laneW * 0.56, h: layout.laneW * 0.56 };
     case 'nitro':

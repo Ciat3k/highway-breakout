@@ -12,6 +12,12 @@ import {
   BASE_SPEED,
   BONUS_METERS,
   COIN_TRAIL_CHANCE,
+  GATE_COINS,
+  GATE_EVERY_MIN_M,
+  GATE_EVERY_RAND_M,
+  GATE_FIRST_M,
+  GATE_GAP_BONUS,
+  GATE_GAP_PENALTY,
   SECRET_COOKIE_AFTER_M,
   SECRET_COOKIE_CHANCE,
   BRAKE_FACTOR,
@@ -117,6 +123,8 @@ export interface GameControls {
   start: () => void;
   /** JS: reset everything and start a new run immediately. */
   restart: () => void;
+  /** JS: reset everything and return to the start screen. */
+  toMenu: () => void;
 }
 
 /**
@@ -141,6 +149,12 @@ export type GameEventType =
   | 'bonus'
   /** value: coins this run */
   | 'coin'
+  /** A chase gate appeared ahead. */
+  | 'gateAhead'
+  /** Clean pass through a gate; value: coins awarded */
+  | 'gate'
+  /** Hit a gate barrier; value: km/h lost */
+  | 'gateHit'
   /** The secret golden cookie was picked up. */
   | 'cookie'
   /** value: new level */
@@ -195,7 +209,7 @@ function findSlot(arr: ObstacleSlot[], kind: ObstacleKind, allowOther: boolean):
   }
   if (!allowOther) return -1;
   for (let i = 0; i < arr.length; i++) {
-    if (!arr[i].active && !isPickup(arr[i].kind)) return i;
+    if (!arr[i].active && !isPickup(arr[i].kind) && arr[i].kind !== 'gate') return i;
   }
   return -1;
 }
@@ -221,6 +235,7 @@ const HIT_CRASH = 1;
 const HIT_WORKS = 2;
 const HIT_OIL = 3;
 const HIT_SHIELD = 4;
+const HIT_GATE = 5;
 
 const PICK_NONE = 0;
 const PICK_NITRO = 1;
@@ -301,6 +316,9 @@ export function useGameEngine(layout: GameLayout, { stats = STOCK_STATS, best = 
   const hitKind = useSharedValue(HIT_NONE);
   const pickKind = useSharedValue(PICK_NONE);
   const smashed = useSharedValue(0);
+  const nextGateM = useSharedValue(GATE_FIRST_M);
+  const gatePassed = useSharedValue(0);
+  const gateSpawned = useSharedValue(0);
   const coins = useSharedValue(0);
   const cleanStreaks = useSharedValue(0);
   const rowSpace = useSharedValue(0);
@@ -398,6 +416,8 @@ export function useGameEngine(layout: GameLayout, { stats = STOCK_STATS, best = 
     hitKind.value = HIT_NONE;
     pickKind.value = PICK_NONE;
     smashed.value = 0;
+    gatePassed.value = 0;
+    gateSpawned.value = 0;
     const distM = distance.value;
     const curLevel = level.value;
     const hasShield = shield.value > 0;
@@ -411,7 +431,45 @@ export function useGameEngine(layout: GameLayout, { stats = STOCK_STATS, best = 
         const freeLane = Math.floor(Math.random() * LANE_COUNT);
         const y0 = -L.carH * 2 - 20;
         const pattern = Math.random();
-        if (curLevel >= 2 && pattern < 0.14) {
+        const gateSlot = distM >= nextGateM.value ? findSlot(arr, 'gate', false) : -1;
+        if (gateSlot !== -1) {
+          // Chase gate: the whole row. 1 open lane from level 3 on (sometimes), otherwise 2.
+          nextGateM.value = distM + GATE_EVERY_MIN_M + Math.random() * GATE_EVERY_RAND_M;
+          const openCount = curLevel >= 3 && Math.random() < 0.5 ? 1 : 2;
+          // The main open lane is the one with the most room in front of the gate.
+          let openLane = freeLane;
+          let bestRoom = -1;
+          for (let l = 0; l < LANE_COUNT; l++) {
+            let room = 1e9;
+            for (let j = 0; j < arr.length; j++) {
+              const q = arr[j];
+              if (!q.active || isPickup(q.kind) || (q.lane !== l && Math.round(q.laneF) !== l)) continue;
+              room = Math.min(room, Math.abs(q.y - y0));
+            }
+            if (room > bestRoom) {
+              bestRoom = room;
+              openLane = l;
+            }
+          }
+          let mask = 1 << openLane;
+          if (openCount === 2) {
+            const second = (openLane + 1 + Math.floor(Math.random() * 2)) % LANE_COUNT;
+            mask |= 1 << second;
+          }
+          const g = arr[gateSlot];
+          placeSlot(g, 1, y0);
+          g.mask = mask;
+          g.gateState = 0;
+          // Room for the gantry above the barriers.
+          rowSpace.value = L.carH * 0.9;
+          gateSpawned.value = 1;
+          // A few coins lead into the open lane.
+          for (let c = 0; c < 3; c++) {
+            const i = findSlot(arr, 'coin', false);
+            if (i === -1) break;
+            placeSlot(arr[i], openLane, y0 - L.carH * 1.1 - c * L.laneW * 0.42);
+          }
+        } else if (curLevel >= 2 && pattern < 0.14) {
           // Lane closure: a line of cones, sometimes with a car alongside.
           const coneLane = (freeLane + 1 + Math.floor(Math.random() * 2)) % LANE_COUNT;
           const step = L.carH * 0.75;
@@ -445,15 +503,17 @@ export function useGameEngine(layout: GameLayout, { stats = STOCK_STATS, best = 
           }
         }
         // Power-ups sit in the open lane, as a reward for taking it. Very rarely: the secret cookie.
-        const cookieSlot = cookieMayAppear && Math.random() < SECRET_COOKIE_CHANCE ? findSlot(arr, 'cookie', false) : -1;
+        const isGateRow = gateSpawned.value === 1;
+        const cookieSlot =
+          !isGateRow && cookieMayAppear && Math.random() < SECRET_COOKIE_CHANCE ? findSlot(arr, 'cookie', false) : -1;
         if (cookieSlot !== -1) {
           placeSlot(arr[cookieSlot], freeLane, y0 + L.carH * 0.6);
-        } else if (distM > PICKUP_AFTER_M && Math.random() < PICKUP_CHANCE) {
+        } else if (!isGateRow && distM > PICKUP_AFTER_M && Math.random() < PICKUP_CHANCE) {
           const i = findSlot(arr, pickPickup(hasShield), false);
           if (i !== -1) placeSlot(arr[i], freeLane, y0 + L.carH * 0.6);
         }
         // Coin trail along the open lane, ahead of (above) any power-up.
-        if (Math.random() < COIN_TRAIL_CHANCE) {
+        if (!isGateRow && Math.random() < COIN_TRAIL_CHANCE) {
           const count = 3 + Math.floor(Math.random() * 3);
           const step = L.laneW * 0.42;
           for (let c = 0; c < count; c++) {
@@ -515,7 +575,7 @@ export function useGameEngine(layout: GameLayout, { stats = STOCK_STATS, best = 
             for (let j = 0; j < arr.length; j++) {
               const q = arr[j];
               if (j === i || !q.active) continue;
-              if (q.lane !== to && Math.round(q.laneF) !== to) continue;
+              if (q.kind !== 'gate' && q.lane !== to && Math.round(q.laneF) !== to) continue;
               if (q.y > o.y - L.carH * 2.4 && q.y < o.y + L.carH * 3.4) {
                 clear = false;
                 break;
@@ -536,9 +596,11 @@ export function useGameEngine(layout: GameLayout, { stats = STOCK_STATS, best = 
         if (!b.active || b.kind !== 'car') continue;
         for (let j = 0; j < arr.length; j++) {
           const a = arr[j];
-          if (j === i || !a.active || a.lane !== b.lane || a.y >= b.y) continue;
+          // A gate spans every lane, so traffic ahead of it keeps clear of the open lane.
+          if (j === i || !a.active || (a.lane !== b.lane && a.kind !== 'gate') || a.y >= b.y) continue;
           const ha = obstacleSize(a.kind, L).h;
-          const margin = L.carH * 0.35;
+          // Traffic keeps well ahead of a gate, so the open lane in front of it stays usable.
+          const margin = a.kind === 'gate' ? L.carH * 1.8 : L.carH * 0.35;
           if (a.y + ha + margin > b.y) {
             if (a.speedF > b.speedF) b.speedF = a.speedF;
             a.y = Math.min(a.y, b.y - ha - margin);
@@ -550,6 +612,35 @@ export function useGameEngine(layout: GameLayout, { stats = STOCK_STATS, best = 
         const o = arr[i];
         if (!o.active) continue;
         const size = obstacleSize(o.kind, L);
+        if (o.kind === 'gate') {
+          if (o.gateState === 2) continue;
+          // Fully behind the player: a clean pass unless a barrier was touched.
+          if (o.y > pBottom) {
+            if (o.gateState === 0) gatePassed.value = 1;
+            o.gateState = 2;
+            continue;
+          }
+          if (!(pBottom > o.y && pTop < o.y + size.h)) continue;
+          for (let l = 0; l < LANE_COUNT; l++) {
+            if (o.mask & (1 << l)) continue;
+            const bLeft = L.roadLeft + l * L.laneW + L.laneW * 0.04;
+            const bRight = bLeft + L.laneW * 0.92;
+            if (!(pRight > bLeft && pLeft < bRight)) continue;
+            // Any contact with a barrier voids the reward; it only hurts when the car can collide.
+            o.gateState = 1;
+            if (nitroOn) {
+              smashed.value = 1;
+              hitX.value = (Math.max(pLeft, bLeft) + Math.min(pRight, bRight)) / 2;
+              hitY.value = o.y;
+            } else if (canCollide && hitKind.value === HIT_NONE) {
+              hitX.value = (Math.max(pLeft, bLeft) + Math.min(pRight, bRight)) / 2;
+              hitY.value = Math.max(pTop, o.y);
+              hitKind.value = hasShield ? HIT_SHIELD : HIT_GATE;
+            }
+            break;
+          }
+          continue;
+        }
         const ox = L.roadLeft + (o.laneF + 0.5) * L.laneW;
         const oLeft = ox - size.w / 2;
         const oRight = ox + size.w / 2;
@@ -655,6 +746,15 @@ export function useGameEngine(layout: GameLayout, { stats = STOCK_STATS, best = 
         easing: Easing.inOut(Easing.quad),
       });
       scheduleOnRN(emit, 'skid', 0);
+    } else if (kindHit === HIT_GATE) {
+      policeGap.value -= GATE_GAP_PENALTY;
+      invulnT.value = HIT_INVULNERABLE_SEC;
+      slowT.value = S.hitSlowSec;
+      shakeT.value = 0.55;
+      hitAge.value = 0;
+      cleanT.value = 0;
+      cleanBonusT.value = 0;
+      scheduleOnRN(emit, 'gateHit', kmhLost);
     } else if (kindHit === HIT_CRASH || kindHit === HIT_WORKS) {
       const works = kindHit === HIT_WORKS;
       policeGap.value -= works ? WORKS_GAP_PENALTY : HIT_GAP_PENALTY;
@@ -665,6 +765,13 @@ export function useGameEngine(layout: GameLayout, { stats = STOCK_STATS, best = 
       cleanT.value = 0;
       cleanBonusT.value = 0;
       scheduleOnRN(emit, works ? 'works' : 'crash', kmhLost);
+    }
+
+    if (gateSpawned.value) scheduleOnRN(emit, 'gateAhead', 0);
+    if (gatePassed.value) {
+      policeGap.value = Math.min(1, policeGap.value + GATE_GAP_BONUS);
+      coins.value += GATE_COINS;
+      scheduleOnRN(emit, 'gate', GATE_COINS);
     }
 
     if (policeGap.value < 0.3 && dangerArmed.value && policeGap.value > 0) {
@@ -688,7 +795,13 @@ export function useGameEngine(layout: GameLayout, { stats = STOCK_STATS, best = 
     }
 
     hudTimer.value += dt;
-    if (hudTimer.value >= HUD_INTERVAL_SEC || kindHit !== HIT_NONE || picked !== PICK_NONE || over) {
+    if (
+      hudTimer.value >= HUD_INTERVAL_SEC ||
+      kindHit !== HIT_NONE ||
+      picked !== PICK_NONE ||
+      gatePassed.value === 1 ||
+      over
+    ) {
       hudTimer.value = 0;
       scheduleOnRN(setHud, {
         distance: Math.floor(distance.value),
@@ -745,7 +858,8 @@ export function useGameEngine(layout: GameLayout, { stats = STOCK_STATS, best = 
     scheduleOnRN(onStarted);
   };
 
-  const restart = useCallback(() => {
+  /** Resets the run; then either drives off again or goes back to the start screen. */
+  const reset = useCallback((toMenu: boolean) => {
     // Keep the loop paused while values are reset, then resume.
     status.set(GameStatus.Over);
     lane.set(1);
@@ -776,8 +890,14 @@ export function useGameEngine(layout: GameLayout, { stats = STOCK_STATS, best = 
     skidT.set(0);
     coins.set(0);
     cleanStreaks.set(0);
+    nextGateM.set(GATE_FIRST_M);
     obstacles.set(createObstaclePool());
     setHud(INITIAL_HUD);
+    if (toMenu) {
+      setPhase('ready');
+      status.set(GameStatus.Ready);
+      return;
+    }
     setPhase('running');
     eventRef.current?.('start', 0);
     status.set(GameStatus.Running);
@@ -785,8 +905,10 @@ export function useGameEngine(layout: GameLayout, { stats = STOCK_STATS, best = 
     status, lane, playerX, policeX, policeGap, policeVis, jumpT, jumpCd, invulnT, slowT,
     brakeT, brakeCd, nitroT, shield, cleanT, cleanBonusT, level, dangerArmed,
     distance, roadOffset, nextSpawn, hudTimer, obstacles, speedSV, maxSpeed, shakeT, hitAge, skidT,
-    coins, cleanStreaks,
+    coins, cleanStreaks, nextGateM,
   ]);
+  const restart = useCallback(() => reset(false), [reset]);
+  const toMenu = useCallback(() => reset(true), [reset]);
 
   const shared: GameSharedState = {
     layout: layoutSV,
@@ -815,7 +937,7 @@ export function useGameEngine(layout: GameLayout, { stats = STOCK_STATS, best = 
     obstacles,
   };
 
-  const controls: GameControls = { moveLane, jump, brake, start, restart };
+  const controls: GameControls = { moveLane, jump, brake, start, restart, toMenu };
 
   return { shared, controls, hud, phase, result };
 }

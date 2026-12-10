@@ -10,7 +10,7 @@ import Animated, {
   withSequence,
   withTiming,
 } from 'react-native-reanimated';
-import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
+import Svg, { Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 
 import { useSvgId } from '../art/svgId';
 import type { RunReward } from '../game/economy';
@@ -70,6 +70,29 @@ function Hint({ icon, text }: { icon: string; text: string }) {
       </View>
       <Text style={styles.hintText}>{text}</Text>
     </View>
+  );
+}
+
+/** House icon drawn with SVG, so it needs no icon font. */
+function HomeIcon({ size, color }: { size: number; color: string }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <Path
+        d="M3 11.2 L12 3.5 L21 11.2"
+        stroke={color}
+        strokeWidth={2.4}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        fill="none"
+      />
+      <Path
+        d="M5.5 9.6 V19.5 A1 1 0 0 0 6.5 20.5 H10 V14.5 H14 V20.5 H17.5 A1 1 0 0 0 18.5 19.5 V9.6"
+        stroke={color}
+        strokeWidth={2.4}
+        strokeLinejoin="round"
+        fill="none"
+      />
+    </Svg>
   );
 }
 
@@ -192,9 +215,10 @@ interface GameOverProps {
   cash: number;
   onRestart: () => void;
   onGarage: () => void;
+  onHome: () => void;
 }
 
-export function GameOverOverlay({ result, reward, best, cash, onRestart, onGarage }: GameOverProps) {
+export function GameOverOverlay({ result, reward, best, cash, onRestart, onGarage, onHome }: GameOverProps) {
   return (
     <View style={[StyleSheet.absoluteFill, styles.center]}>
       <Backdrop />
@@ -228,12 +252,23 @@ export function GameOverOverlay({ result, reward, best, cash, onRestart, onGarag
       </Animated.View>
 
       <Animated.View entering={FadeIn.delay(400).duration(400)} style={styles.center}>
-        <Pressable
-          onPress={onRestart}
-          style={({ pressed }) => [styles.button, pressed && styles.buttonPressed]}
-        >
-          <Text style={styles.buttonText}>JESZCZE RAZ</Text>
-        </Pressable>
+        <View style={styles.actions}>
+          <Pressable
+            onPress={onHome}
+            accessibilityRole="button"
+            accessibilityLabel="Menu główne"
+            hitSlop={8}
+            style={({ pressed }) => [styles.homeBtn, pressed && styles.buttonPressed]}
+          >
+            <HomeIcon size={28} color="#e2e8f0" />
+          </Pressable>
+          <Pressable
+            onPress={onRestart}
+            style={({ pressed }) => [styles.button, styles.buttonInRow, pressed && styles.buttonPressed]}
+          >
+            <Text style={styles.buttonText}>JESZCZE RAZ</Text>
+          </Pressable>
+        </View>
         <GarageButton cash={cash} onPress={onGarage} />
       </Animated.View>
     </View>
@@ -346,6 +381,20 @@ const styles = StyleSheet.create({
   },
   totalLabel: { color: '#fde047', fontSize: 14, fontWeight: '900', letterSpacing: 1.5 },
   totalValue: { color: '#fde047', fontSize: 22, fontWeight: '900', fontStyle: 'italic', fontVariant: ['tabular-nums'] },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 18 },
+  buttonInRow: { marginTop: 0, paddingHorizontal: 34 },
+  homeBtn: {
+    width: 58,
+    height: 58,
+    borderRadius: 29,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#1e293b',
+    borderWidth: 1,
+    borderColor: 'rgba(148,163,184,0.45)',
+    borderBottomWidth: 4,
+    borderBottomColor: '#0f172a',
+  },
   garageBtn: {
     marginTop: 14,
     flexDirection: 'row',

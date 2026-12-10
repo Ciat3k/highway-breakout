@@ -1,4 +1,5 @@
-export type HazardKind = 'cone' | 'barrier' | 'car' | 'oil' | 'works';
+/** 'gate' is the chase gate: a gantry over the road with 1-2 lanes closed by barriers. */
+export type HazardKind = 'cone' | 'barrier' | 'car' | 'oil' | 'works' | 'gate';
 export type PickupKind = 'nitro' | 'shield' | 'bonus';
 /** 'cookie' is the rare secret pickup that unlocks the CIAST3K skin. */
 export type CollectKind = PickupKind | 'coin' | 'cookie';
@@ -22,6 +23,10 @@ export interface ObstacleSlot {
   signalDir: number;
   /** A car changes lane at most once. */
   laneChanged: boolean;
+  /** Gate only: bit i set = lane i is open. */
+  mask: number;
+  /** Gate only: 0 = not passed yet, 1 = touched (no reward), 2 = resolved. */
+  gateState: number;
 }
 
 export const GameStatus = {

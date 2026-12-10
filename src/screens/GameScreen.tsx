@@ -15,7 +15,7 @@ import { Garage } from '../components/Garage';
 import { MuteButton } from '../components/MuteButton';
 import { CrashSparks, SirenWash, SpeedLines, TopShade } from '../components/Effects';
 import { Hud } from '../components/Hud';
-import { Obstacle } from '../components/Obstacle';
+import { GateOverhead, Obstacle } from '../components/Obstacle';
 import { GameOverOverlay, ReadyOverlay } from '../components/Overlays';
 import { PlayerCar } from '../components/PlayerCar';
 import { PoliceCar } from '../components/PoliceCar';
@@ -73,6 +73,20 @@ const FEEDBACK: Record<GameEventType, Feedback> = {
     callout: () => ({ text: 'TARCZA', sub: 'wytrzyma jedno uderzenie', color: '#38bdf8' }),
   },
   coin: { sound: 'coin' },
+  gateAhead: {
+    haptic: light,
+    callout: () => ({ text: 'BRAMKA!', sub: 'celuj w zielony pas', color: '#4ade80' }),
+  },
+  gate: {
+    sound: 'shield',
+    haptic: () => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success),
+    callout: (c) => ({ text: 'BRAMKA ZALICZONA!', sub: `-POŚCIG · +${c} monet`, color: '#4ade80', big: true }),
+  },
+  gateHit: {
+    sound: 'crash',
+    haptic: heavy,
+    callout: (kmh) => ({ text: 'BRAMKA ZAHACZONA!', sub: `-${kmh} km/h · POŚCIG rośnie!`, color: '#f43f5e', big: true }),
+  },
   cookie: {
     sound: 'levelup',
     haptic: () => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success),
@@ -101,6 +115,8 @@ const FEEDBACK: Record<GameEventType, Feedback> = {
     haptic: () => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error),
   },
 };
+
+const GATE_SLOT = OBSTACLE_POOL_KINDS.indexOf('gate');
 
 export function GameScreen() {
   const { width, height } = useWindowDimensions();
@@ -159,6 +175,11 @@ export function GameScreen() {
   const restart = useCallback(() => {
     play('click');
     controls.restart();
+  }, [play, controls]);
+  const goHome = useCallback(() => {
+    play('click');
+    setGarageOpen(false);
+    controls.toMenu();
   }, [play, controls]);
   const openGarage = useCallback(() => {
     play('click');
@@ -255,6 +276,12 @@ export function GameScreen() {
             ))}
             <PoliceCar game={shared} layout={layout} />
             <PlayerCar game={shared} layout={layout} skin={skin} />
+            <GateOverhead
+              index={GATE_SLOT}
+              layout={layout}
+              obstacles={shared.obstacles}
+              elapsed={shared.elapsed}
+            />
             <SpeedLines game={shared} layout={layout} />
             <CrashSparks game={shared} />
           </Animated.View>
@@ -275,6 +302,7 @@ export function GameScreen() {
           cash={progress.cash}
           onRestart={restart}
           onGarage={openGarage}
+          onHome={goHome}
         />
       )}
       {garageOpen && phase !== 'running' && (
