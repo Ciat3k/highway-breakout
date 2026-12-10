@@ -1,4 +1,13 @@
-import { STOCK_UPGRADES, SKINS, type SkinId, type UpgradeLevels } from '../game/economy';
+import {
+  BOOSTER_IDS,
+  MAX_UPGRADE_LEVEL,
+  STOCK_UPGRADES,
+  SKINS,
+  UPGRADE_IDS,
+  type BoosterId,
+  type SkinId,
+  type UpgradeLevels,
+} from '../game/economy';
 
 export type WeatherSetting = 'auto' | 'clear' | 'rain' | 'snow';
 const WEATHER_SETTINGS: WeatherSetting[] = ['auto', 'clear', 'rain', 'snow'];
@@ -14,6 +23,8 @@ export interface Progress {
   festive: boolean;
   /** Weather: auto changes every few hundred metres; the rest fix it (testing). */
   weather: WeatherSetting;
+  /** Boosters bought for the next run (used up when it starts). */
+  boosters: BoosterId[];
 }
 
 export const DEFAULT_PROGRESS: Progress = {
@@ -24,6 +35,7 @@ export const DEFAULT_PROGRESS: Progress = {
   skin: 'classic',
   festive: false,
   weather: 'auto',
+  boosters: [],
 };
 
 const KEY = 'highway-breakout/progress/v1';
@@ -60,7 +72,7 @@ function getStore(): KeyValueStore {
 const SKIN_IDS = new Set<string>(SKINS.map((s) => s.id));
 
 function clampLevel(v: unknown): number {
-  return typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(3, Math.floor(v))) : 0;
+  return typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(MAX_UPGRADE_LEVEL, Math.floor(v))) : 0;
 }
 
 /** Accepts anything parsed from storage and returns a valid Progress. */
@@ -77,10 +89,17 @@ function sanitize(raw: unknown): Progress {
   return {
     cash: num(r.cash),
     best: num(r.best),
-    upgrades: { engine: clampLevel(up.engine), grip: clampLevel(up.grip), nitro: clampLevel(up.nitro) },
+    // Unknown or missing upgrades (older saves) start at 0.
+    upgrades: UPGRADE_IDS.reduce(
+      (acc, id) => ({ ...acc, [id]: clampLevel(up[id]) }),
+      { ...STOCK_UPGRADES },
+    ),
     skins,
     skin,
     festive: r.festive === true,
+    boosters: Array.isArray(r.boosters)
+      ? BOOSTER_IDS.filter((id) => (r.boosters as unknown[]).includes(id))
+      : [],
     weather: WEATHER_SETTINGS.includes(r.weather as WeatherSetting) ? (r.weather as WeatherSetting) : 'auto',
   };
 }

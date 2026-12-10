@@ -135,7 +135,7 @@ export const Hud = memo(function Hud({ store }: { store: Store<HudState> }) {
             </View>
             <Chip label={`POZIOM ${hud.level}`} color="#f8fafc" />
             <Chip label="SKOK" color="#22d3ee" dim={!hud.jumpReady} fill={hud.jumpCharge} />
-            {hud.shield && <Chip label="TARCZA" color="#38bdf8" />}
+            {hud.shield > 0 && <Chip label={hud.shield > 1 ? 'TARCZA ×2' : 'TARCZA'} color="#38bdf8" />}
             {hud.nitro > 0 && <Chip label="NITRO" color="#fb923c" fill={hud.nitro} />}
             {weatherChip && <Chip label={weatherChip.label} color={weatherChip.color} />}
           </View>

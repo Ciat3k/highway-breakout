@@ -63,7 +63,8 @@ export interface HudState {
   jumpCharge: number;
   /** Chase level, rises every few hundred metres. */
   level: number;
-  shield: boolean;
+  /** Hits the shield can still absorb. */
+  shield: number;
   /** Remaining nitro fraction (0 = off). */
   nitro: number;
   brakeReady: boolean;

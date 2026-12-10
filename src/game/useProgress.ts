@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { DEFAULT_PROGRESS, loadProgress, saveProgress, type Progress, type WeatherSetting } from '../storage/progress';
-import { SKINS, upgradeCost, getSkin, type SkinId, type UpgradeId } from './economy';
+import { BOOSTERS, SKINS, upgradeCost, getSkin, type BoosterId, type SkinId, type UpgradeId } from './economy';
 
 /** Grants every skin whose record milestone is reached. */
 function withRecordSkins(p: Progress): Progress {
@@ -90,5 +90,35 @@ export function useProgress() {
     [update],
   );
 
-  return { progress, loaded, addRun, buyUpgrade, buySkin, selectSkin, unlockSecret, setFestive, setWeather };
+  /** Buys a booster for the next run (one of each at a time). */
+  const buyBooster = useCallback(
+    (id: BoosterId) =>
+      update((p) => {
+        const def = BOOSTERS.find((b) => b.id === id);
+        if (!def || p.boosters.includes(id) || p.cash < def.price) return null;
+        return { ...p, cash: p.cash - def.price, boosters: [...p.boosters, id] };
+      }),
+    [update],
+  );
+
+  /** Called as a run starts: returns the bought boosters and uses them up. */
+  const takeBoosters = useCallback((): BoosterId[] => {
+    const armed = latest.current.boosters;
+    if (armed.length) update((p) => ({ ...p, boosters: [] }));
+    return armed;
+  }, [update]);
+
+  return {
+    progress,
+    loaded,
+    addRun,
+    buyUpgrade,
+    buySkin,
+    selectSkin,
+    unlockSecret,
+    setFestive,
+    setWeather,
+    buyBooster,
+    takeBoosters,
+  };
 }

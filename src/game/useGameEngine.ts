@@ -27,7 +27,6 @@ import {
   DOUBLE_ROW_BASE,
   DOUBLE_ROW_MAX,
   DOUBLE_ROW_PER_LEVEL,
-  GRIP_WEATHER_RELIEF,
   RAIN_SLIP,
   SNOW_SLIP,
   SPAWN_GAP_BASE_PX,
@@ -49,8 +48,7 @@ import {
   HIT_INVULNERABLE_SEC,
   HIT_SLOWDOWN,
   HUD_INTERVAL_SEC,
-  JUMP_COOLDOWN,
-  JUMP_DURATION,
+  NITRO_START_SEC,
   LANE_COUNT,
   LANE_SIGNAL_SEC,
   LEVEL_METERS,
@@ -75,7 +73,7 @@ import {
   obstacleSize,
   speedAt,
 } from './constants';
-import { computeStats, STOCK_UPGRADES, type CarStats } from './economy';
+import { computeStats, STOCK_UPGRADES, type BoosterId, type CarStats } from './economy';
 import { createStore, type Store } from './store';
 import {
   GameStatus,
@@ -117,7 +115,7 @@ export interface GameSharedState {
   spinDir: SharedValue<number>;
   /** Remaining nitro time in seconds. */
   nitroT: SharedValue<number>;
-  /** 1 while a shield is active. */
+  /** Hits the shield can still absorb (0 = none). */
   shield: SharedValue<number>;
   /** Remaining brake time in seconds. */
   brakeT: SharedValue<number>;
@@ -131,6 +129,8 @@ export interface GameSharedState {
   weather: SharedValue<number>;
   /** Open lanes of the current gate (bit per lane); written only when a gate spawns. */
   gateMask: SharedValue<number>;
+  /** Full length of the current nitro in seconds. */
+  nitroFull: SharedValue<number>;
   /** Eased 0..1 strength of the rain/snow layer. */
   weatherAmt: SharedValue<number>;
   /** Last wet weather (1 rain, 2 snow), so the layer can fade out after it clears. */
@@ -189,6 +189,8 @@ export type GameEventType =
   | 'cookie'
   /** value: new level */
   | 'levelUp'
+  /** Boosters used at the start; value: bit 1 nitro, 2 shield, 4 double coins */
+  | 'boost'
   /** value: new weather (0 clear, 1 rain, 2 snow) */
   | 'weather'
   | 'clean'
@@ -204,7 +206,7 @@ const INITIAL_HUD: HudState = {
   jumpReady: true,
   jumpCharge: 1,
   level: 1,
-  shield: false,
+  shield: 0,
   nitro: 0,
   brakeReady: true,
   coins: 0,
@@ -293,6 +295,8 @@ export interface EngineOptions {
   best?: number;
   /** Whether the secret cookie may spawn (the skin is still locked). */
   secretAvailable?: boolean;
+  /** Called as a run starts: boosters bought for it (they are used up). */
+  takeBoosters?: () => BoosterId[];
   onEvent?: GameEventHandler;
 }
 
@@ -306,6 +310,7 @@ export function useGameEngine(
     secretAvailable = false,
     weatherMode = 'auto',
     festive = false,
+    takeBoosters,
     onEvent,
   }: EngineOptions = {},
 ) {
@@ -332,6 +337,10 @@ export function useGameEngine(
   useEffect(() => {
     secretSV.set(secretAvailable);
   }, [secretAvailable, secretSV]);
+  const boostersRef = useRef(takeBoosters);
+  useEffect(() => {
+    boostersRef.current = takeBoosters;
+  }, [takeBoosters]);
   const bestRef = useRef(best);
   useEffect(() => {
     bestRef.current = best;
@@ -389,6 +398,10 @@ export function useGameEngine(
   /** Current road slipperiness 0..~0.55, already reduced by the grip upgrade. */
   const slipSV = useSharedValue(0);
   const gateMask = useSharedValue(0);
+  /** Length of the current nitro (pickup or start booster), for the HUD bar and flames. */
+  const nitroFull = useSharedValue(3);
+  /** 2 with the double-coins booster. */
+  const coinMul = useSharedValue(1);
   const wetKind = useSharedValue<number>(Weather.Rain);
   const gatePassed = useSharedValue(0);
   const gateSpawned = useSharedValue(0);
@@ -481,7 +494,7 @@ export function useGameEngine(
     const slip =
       (wNow === Weather.Snow ? SNOW_SLIP : wNow === Weather.Rain ? RAIN_SLIP : 0) *
       weatherAmt.value *
-      Math.max(0, 1 - S.grip * GRIP_WEATHER_RELIEF);
+      (1 - S.weatherRelief);
     if (Math.abs(slip - slipSV.value) > 0.01 || (slip === 0 && slipSV.value !== 0)) slipSV.value = slip;
 
     // Difficulty level.
@@ -513,8 +526,8 @@ export function useGameEngine(
     cleanT.value += dt;
     cleanBonusT.value += dt;
     let gapRate =
-      (cleanT.value > CLEAN_AFTER_SEC ? GAP_CLEAN_RECOVERY_PER_SEC : GAP_RECOVERY_PER_SEC) -
-      (POLICE_CREEP_BASE + POLICE_CREEP_PER_LEVEL * (level.value - 1));
+      (cleanT.value > CLEAN_AFTER_SEC ? GAP_CLEAN_RECOVERY_PER_SEC * S.cleanMul : GAP_RECOVERY_PER_SEC) -
+      (POLICE_CREEP_BASE + POLICE_CREEP_PER_LEVEL * (level.value - 1)) * S.creepMul;
     if (nitroT.value > 0) gapRate += 0.08;
     policeGap.value = Math.min(1, policeGap.value + gapRate * dt);
     if (cleanBonusT.value >= CLEAN_BONUS_SEC) {
@@ -650,6 +663,9 @@ export function useGameEngine(
       const pTop = L.playerY + pad;
       const pBottom = L.playerY + L.carH - pad;
       const canCollide = jumpT.value <= 0 && invulnT.value <= 0 && skidT.value <= 0;
+      // MAGNES: coins in this and the neighbouring lanes, within reach ahead, drift into the car's lane.
+      const magnetTop = L.playerY - L.carH * S.magnetRange;
+      const magnetPull = Math.min(1, dt * 9);
       const laneChangeChance = curLevel >= 2 ? TRAFFIC_LANE_CHANGE_CHANCE * (0.6 + curLevel * 0.1) : 0;
 
       for (let i = 0; i < arr.length; i++) {
@@ -659,6 +675,15 @@ export function useGameEngine(
         if (o.y > L.height + 40) {
           o.active = false;
           continue;
+        }
+        if (
+          o.kind === 'coin' &&
+          S.magnetRange > 0 &&
+          o.y > magnetTop &&
+          o.y < L.playerY + L.carH &&
+          Math.abs(o.laneF - playerX.value) < 1.2
+        ) {
+          o.laneF += (playerX.value - o.laneF) * magnetPull;
         }
 
         // Traffic: signal, then change lane (only well ahead of the player).
@@ -772,7 +797,7 @@ export function useGameEngine(
             continue;
           }
           if (o.kind === 'coin') {
-            coins.value += 1;
+            coins.value += coinMul.value;
             if (pickKind.value === PICK_NONE) pickKind.value = PICK_COIN;
             continue;
           }
@@ -824,11 +849,12 @@ export function useGameEngine(
     const picked = pickKind.value;
     if (picked === PICK_NITRO) {
       nitroT.value = S.nitroSec;
+      nitroFull.value = S.nitroSec;
       policeGap.value = Math.min(1, policeGap.value + S.nitroGapBonus);
       shakeT.value = Math.max(shakeT.value, 0.12);
       scheduleOnRN(emit, 'nitro', 0);
     } else if (picked === PICK_SHIELD) {
-      shield.value = 1;
+      shield.value = S.shieldHits;
       scheduleOnRN(emit, 'shield', 0);
     } else if (picked === PICK_BONUS) {
       distance.value += BONUS_METERS;
@@ -852,8 +878,10 @@ export function useGameEngine(
     // Chain protection: a second hit right after the first costs less, so one mistake
     // does not snowball into a lost run.
     const chain = cleanT.value < CHAIN_HIT_WINDOW_SEC ? CHAIN_HIT_FACTOR : 1;
+    // PANCERZ softens real crashes (not oil, which is a grip matter).
+    const armor = chain * S.hitPenaltyMul;
     if (kindHit === HIT_SHIELD) {
-      shield.value = 0;
+      shield.value = Math.max(0, shield.value - 1);
       invulnT.value = SHIELD_INVULNERABLE_SEC;
       hitAge.value = 0;
       shakeT.value = 0.2;
@@ -875,7 +903,7 @@ export function useGameEngine(
       });
       scheduleOnRN(emit, 'skid', 0);
     } else if (kindHit === HIT_GATE) {
-      policeGap.value -= GATE_GAP_PENALTY * chain;
+      policeGap.value -= GATE_GAP_PENALTY * armor;
       invulnT.value = HIT_INVULNERABLE_SEC;
       slowT.value = S.hitSlowSec * (1 + slip * 0.3);
       shakeT.value = 0.55;
@@ -885,7 +913,7 @@ export function useGameEngine(
       scheduleOnRN(emit, 'gateHit', kmhLost);
     } else if (kindHit === HIT_CRASH || kindHit === HIT_WORKS) {
       const works = kindHit === HIT_WORKS;
-      policeGap.value -= (works ? WORKS_GAP_PENALTY : HIT_GAP_PENALTY) * chain;
+      policeGap.value -= (works ? WORKS_GAP_PENALTY : HIT_GAP_PENALTY) * armor;
       invulnT.value = HIT_INVULNERABLE_SEC;
       slowT.value = S.hitSlowSec * (1 + slip * 0.3);
       shakeT.value = works ? 0.6 : 0.45;
@@ -898,8 +926,9 @@ export function useGameEngine(
     if (gateSpawned.value) scheduleOnRN(emit, 'gateAhead', 0);
     if (gatePassed.value) {
       policeGap.value = Math.min(1, policeGap.value + GATE_GAP_BONUS);
-      coins.value += GATE_COINS;
-      scheduleOnRN(emit, 'gate', GATE_COINS);
+      const gateCoins = Math.round(GATE_COINS * S.rewardMul) * coinMul.value;
+      coins.value += gateCoins;
+      scheduleOnRN(emit, 'gate', gateCoins);
     }
 
     if (policeGap.value < 0.3 && dangerArmed.value && policeGap.value > 0) {
@@ -936,10 +965,10 @@ export function useGameEngine(
         kmh: Math.round((speed / PX_PER_METER) * 3.6),
         pressure: 1 - policeGap.value,
         jumpReady: jumpCd.value <= 0,
-        jumpCharge: 1 - jumpCd.value / JUMP_COOLDOWN,
+        jumpCharge: 1 - jumpCd.value / S.jumpCooldown,
         level: level.value,
-        shield: shield.value > 0,
-        nitro: nitroT.value / S.nitroSec,
+        shield: shield.value,
+        nitro: nitroT.value / nitroFull.value,
         brakeReady: brakeCd.value <= 0,
         coins: coins.value,
         weather: weather.value,
@@ -966,8 +995,8 @@ export function useGameEngine(
     'worklet';
     if (status.value !== GameStatus.Running || skidT.value > 0) return;
     if (jumpCd.value > 0 || jumpT.value > 0) return;
-    jumpT.set(JUMP_DURATION);
-    jumpCd.set(JUMP_COOLDOWN);
+    jumpT.set(statsSV.value.jumpSec);
+    jumpCd.set(statsSV.value.jumpCooldown);
     scheduleOnRN(emit, 'jump', 0);
   };
 
@@ -1052,12 +1081,32 @@ export function useGameEngine(
     }
     setPhase('running');
     eventRef.current?.('start', 0);
+    // Boosters bought in the garage, plus TARCZA+'s chance of a free starting shield.
+    const S = statsSV.get();
+    const boosters = boostersRef.current?.() ?? [];
+    let used = 0;
+    nitroFull.set(S.nitroSec);
+    coinMul.set(1);
+    if (boosters.includes('nitroStart')) {
+      nitroT.set(NITRO_START_SEC);
+      nitroFull.set(NITRO_START_SEC);
+      used |= 1;
+    }
+    if (boosters.includes('shieldStart') || Math.random() < S.startShieldChance) {
+      shield.set(S.shieldHits);
+      if (boosters.includes('shieldStart')) used |= 2;
+    }
+    if (boosters.includes('doubleCoins')) {
+      coinMul.set(2);
+      used |= 4;
+    }
+    if (used) eventRef.current?.('boost', used);
     status.set(GameStatus.Running);
   }, [
     status, lane, playerX, policeX, policeGap, policeVis, jumpT, jumpCd, invulnT, slowT,
     brakeT, brakeCd, nitroT, shield, cleanT, cleanBonusT, level, dangerArmed,
     distance, roadOffset, nextSpawn, hudTimer, obstacles, speedSV, maxSpeed, shakeT, hitAge, skidT,
-    coins, cleanStreaks, nextGateM, setHud,
+    coins, cleanStreaks, nextGateM, setHud, statsSV, nitroFull, coinMul,
   ]);
   const restart = useCallback(() => reset(false), [reset]);
   const toMenu = useCallback(() => reset(true), [reset]);
@@ -1091,6 +1140,7 @@ export function useGameEngine(
     weatherAmt,
     wetKind,
     gateMask,
+    nitroFull,
     stats: statsSV,
     roadOffset,
     elapsed,

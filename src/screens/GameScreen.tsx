@@ -109,6 +109,16 @@ const FEEDBACK: Record<GameEventType, Feedback> = {
           ? { text: 'DESZCZ', sub: 'mokra nawierzchnia · dłuższe poślizgi', color: '#7dd3fc' }
           : { text: 'POGODNIE', sub: 'sucha nawierzchnia', color: '#fde68a' },
   },
+  boost: {
+    sound: 'nitro',
+    haptic: medium,
+    callout: (b) => ({
+      text: 'WZMOCNIENIA!',
+      sub: [b & 1 && 'nitro', b & 2 && 'tarcza', b & 4 && '×2 monety'].filter(Boolean).join(' · '),
+      color: '#fb923c',
+      big: true,
+    }),
+  },
   levelUp: {
     sound: 'levelup',
     haptic: medium,
@@ -205,7 +215,18 @@ export function GameScreen() {
     },
     [calloutStore],
   );
-  const { progress, addRun, buyUpgrade, buySkin, selectSkin, unlockSecret, setFestive, setWeather } = useProgress();
+  const {
+    progress,
+    addRun,
+    buyUpgrade,
+    buySkin,
+    selectSkin,
+    unlockSecret,
+    setFestive,
+    setWeather,
+    buyBooster,
+    takeBoosters,
+  } = useProgress();
   const secretAvailable = !progress.skins.includes('ciast3k');
   useEffect(() => {
     cookieRef.current = () => unlockSecret('ciast3k');
@@ -219,13 +240,14 @@ export function GameScreen() {
     secretAvailable,
     weatherMode: progress.weather,
     festive: progress.festive,
+    takeBoosters,
     onEvent,
   });
 
   // Pay out each finished run exactly once.
   const reward = useMemo(
-    () => computeReward(result.distance, result.coins, result.cleanStreaks, result.newBest),
-    [result],
+    () => computeReward(result.distance, result.coins, result.cleanStreaks, result.newBest, stats.rewardMul),
+    [result, stats.rewardMul],
   );
   const paidRun = useRef(0);
   useEffect(() => {
@@ -270,6 +292,12 @@ export function GameScreen() {
       if (buySkin(id)) play('pickup');
     },
     [buySkin, play],
+  );
+  const onBuyBooster = useCallback(
+    (id: Parameters<typeof buyBooster>[0]) => {
+      if (buyBooster(id)) play('pickup');
+    },
+    [buyBooster, play],
   );
   const onSelectSkin = useCallback(
     (id: Parameters<typeof selectSkin>[0]) => {
@@ -347,6 +375,7 @@ export function GameScreen() {
           cash={progress.cash}
           festive={progress.festive}
           weather={progress.weather}
+          boosters={progress.boosters}
           onStart={restart}
           onGarage={openGarage}
           onFestive={onFestive}
@@ -369,6 +398,7 @@ export function GameScreen() {
           progress={progress}
           onBuyUpgrade={onBuyUpgrade}
           onBuySkin={onBuySkin}
+          onBuyBooster={onBuyBooster}
           onSelectSkin={onSelectSkin}
           onClose={closeGarage}
         />

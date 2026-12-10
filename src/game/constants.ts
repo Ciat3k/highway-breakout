@@ -59,6 +59,8 @@ export const SKID_SLOW_SEC = 0.4;
 
 // Power-ups.
 export const NITRO_SEC = 3;
+/** START Z NITRO booster: about 300 m of nitro at the start speed. */
+export const NITRO_START_SEC = 4.5;
 export const NITRO_BOOST = 1.35;
 export const NITRO_GAP_BONUS = 0.22;
 export const BONUS_METERS = 50;

@@ -5,11 +5,15 @@ import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
 import { Glow } from '../art/Glow';
 import { SportsCarArt } from '../art/Vehicles';
 import {
+  BOOSTERS,
   MAX_UPGRADE_LEVEL,
+  STOCK_UPGRADES,
   SKINS,
   UPGRADES,
   computeStats,
   upgradeCost,
+  type BoosterDef,
+  type BoosterId,
   type SkinDef,
   type SkinId,
   type SkinStyle,
@@ -17,13 +21,13 @@ import {
   type UpgradeId,
   type UpgradeLevels,
 } from '../game/economy';
-import { GRIP_WEATHER_RELIEF } from '../game/constants';
 import type { Progress } from '../storage/progress';
 
 interface GarageProps {
   progress: Progress;
   onBuyUpgrade: (id: UpgradeId) => void;
   onBuySkin: (id: SkinId) => void;
+  onBuyBooster: (id: BoosterId) => void;
   onSelectSkin: (id: SkinId) => void;
   onClose: () => void;
 }
@@ -45,14 +49,26 @@ const pct = (v: number) => `${Math.round(v * 100)}%`;
 /** What the upgrade does at a given level, in numbers. */
 function effectLine(id: UpgradeId, levels: UpgradeLevels): string {
   const s = computeStats(levels);
-  const base = computeStats({ engine: 0, grip: 0, nitro: 0 });
+  const base = computeStats(STOCK_UPGRADES);
   switch (id) {
     case 'engine':
       return `Prędkość +${pct(s.speedMul - 1)} · powrót do tempa +${pct(s.recoverRate / base.recoverRate - 1)}`;
     case 'grip':
-      return `Śliskość deszcz/śnieg −${pct(s.grip * GRIP_WEATHER_RELIEF)} · poślizg −${pct(1 - s.skidSec / base.skidSec)} · pas −${pct(1 - s.laneChangeMs / base.laneChangeMs)}`;
+      return `Śliskość deszcz/śnieg −${pct(s.weatherRelief)} · poślizg −${pct(1 - s.skidSec / base.skidSec)} · pas −${pct(1 - s.laneChangeMs / base.laneChangeMs)}`;
     case 'nitro':
       return `Nitro ${s.nitroSec.toFixed(1).replace('.', ',')} s · odpychanie +${pct(s.nitroGapBonus / base.nitroGapBonus - 1)}`;
+    case 'magnet':
+      return `Zasięg ${s.magnetRange.toFixed(1).replace('.', ',')} długości auta · sąsiednie pasy`;
+    case 'armor':
+      return `Kara za kraksę −${pct(1 - s.hitPenaltyMul)}`;
+    case 'jammer':
+      return `Radiowóz wolniejszy o ${pct(1 - s.creepMul)} · czysta jazda +${pct(s.cleanMul - 1)}`;
+    case 'springs':
+      return `Odnowienie skoku ${s.jumpCooldown.toFixed(2).replace('.', ',')} s · lot +${pct(s.jumpSec / base.jumpSec - 1)}`;
+    case 'shieldplus':
+      return `Start z tarczą ${pct(s.startShieldChance)}${s.shieldHits > 1 ? ' · tarcza na 2 uderzenia' : ''}`;
+    case 'business':
+      return `Monety za dystans, czystą jazdę i bramki +${pct(s.rewardMul - 1)}`;
   }
 }
 
@@ -207,9 +223,50 @@ function SkinCard({
   );
 }
 
-/** Garage: buy upgrades with cash and pick a paint job. */
-export function Garage({ progress, onBuyUpgrade, onBuySkin, onSelectSkin, onClose }: GarageProps) {
-  const [tab, setTab] = useState<'upgrades' | 'skins'>('upgrades');
+/** One-run booster: bought now, used up at the start of the next run. */
+function BoosterCard({ def, progress, onBuy }: { def: BoosterDef; progress: Progress; onBuy: () => void }) {
+  const armed = progress.boosters.includes(def.id);
+  const affordable = !armed && progress.cash >= def.price;
+  return (
+    <View style={[styles.card, { borderColor: armed ? def.color : `${def.color}55` }]}>
+      <View style={styles.cardHead}>
+        <Text style={[styles.cardTitle, { color: def.color }]}>{def.name}</Text>
+        {armed && <Text style={[styles.armed, { color: def.color }]}>✓ NA START</Text>}
+      </View>
+      <Text style={styles.perk}>{def.perk}</Text>
+      <Pressable
+        disabled={!affordable}
+        onPress={onBuy}
+        style={({ pressed }) => [
+          styles.buy,
+          { backgroundColor: affordable ? def.color : 'rgba(71,85,105,0.5)' },
+          pressed && styles.pressed,
+        ]}
+      >
+        {armed ? (
+          <Text style={[styles.buyText, styles.buyTextOff]}>GOTOWE NA NASTĘPNĄ RUNDĘ</Text>
+        ) : (
+          <View style={styles.buyRow}>
+            <Text style={[styles.buyText, !affordable && styles.buyTextOff]}>KUP NA RUNDĘ ·</Text>
+            <View style={styles.coinSmall} />
+            <Text style={[styles.buyText, !affordable && styles.buyTextOff]}>{def.price}</Text>
+          </View>
+        )}
+      </Pressable>
+    </View>
+  );
+}
+
+type Tab = 'upgrades' | 'boosters' | 'skins';
+const TABS: [Tab, string][] = [
+  ['upgrades', 'ULEPSZENIA'],
+  ['boosters', 'NA RUNDĘ'],
+  ['skins', 'SKINY'],
+];
+
+/** Garage: buy upgrades and boosters with cash and pick a paint job. */
+export function Garage({ progress, onBuyUpgrade, onBuySkin, onBuyBooster, onSelectSkin, onClose }: GarageProps) {
+  const [tab, setTab] = useState<Tab>('upgrades');
   return (
     <Animated.View entering={FadeIn.duration(200)} style={[StyleSheet.absoluteFill, styles.root]}>
       <View style={styles.header}>
@@ -218,12 +275,7 @@ export function Garage({ progress, onBuyUpgrade, onBuySkin, onSelectSkin, onClos
       </View>
 
       <View style={styles.tabs}>
-        {(
-          [
-            ['upgrades', 'ULEPSZENIA'],
-            ['skins', 'SKINY'],
-          ] as const
-        ).map(([key, label]) => (
+        {TABS.map(([key, label]) => (
           <Pressable
             key={key}
             onPress={() => setTab(key)}
@@ -244,6 +296,15 @@ export function Garage({ progress, onBuyUpgrade, onBuySkin, onSelectSkin, onClos
             ))}
             <Text style={styles.footnote}>
               Monety zbierasz na pasach. Po każdej rundzie dostajesz premię za dystans, czystą jazdę i nowy rekord.
+            </Text>
+          </Animated.View>
+        ) : tab === 'boosters' ? (
+          <Animated.View key="b" entering={FadeInDown.duration(220)} style={styles.list}>
+            {BOOSTERS.map((def) => (
+              <BoosterCard key={def.id} def={def} progress={progress} onBuy={() => onBuyBooster(def.id)} />
+            ))}
+            <Text style={styles.footnote}>
+              Wzmocnienia działają tylko w jednej, następnej rundzie. Każde możesz mieć raz na rundę.
             </Text>
           </Animated.View>
         ) : (
@@ -322,7 +383,8 @@ const styles = StyleSheet.create({
   cardHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   cardTitle: { fontSize: 17, fontWeight: '900', fontStyle: 'italic', letterSpacing: 1.5 },
   pips: { flexDirection: 'row', gap: 5 },
-  pip: { width: 18, height: 7, borderRadius: 3, borderWidth: 1, borderColor: 'rgba(148,163,184,0.45)' },
+  armed: { fontSize: 12, fontWeight: '900', letterSpacing: 1 },
+  pip: { width: 14, height: 7, borderRadius: 3, borderWidth: 1, borderColor: 'rgba(148,163,184,0.45)' },
   perk: { color: '#cbd5e1', fontSize: 13, lineHeight: 18, marginTop: 6 },
   effect: { color: '#94a3b8', fontSize: 12, marginTop: 8 },
   effectNext: { color: '#e2e8f0', fontSize: 12, marginTop: 2, fontWeight: '700' },

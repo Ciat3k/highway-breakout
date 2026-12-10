@@ -6,7 +6,6 @@ import { Glow, SoftShadow } from '../art/Glow';
 import { HeadlightBeams } from '../art/HeadlightBeams';
 import { SportsCarArt, XMAS_BULBS } from '../art/Vehicles';
 import type { SkinStyle } from '../game/economy';
-import { JUMP_DURATION } from '../game/constants';
 import type { GameLayout } from '../game/types';
 import type { GameSharedState } from '../game/useGameEngine';
 
@@ -18,7 +17,7 @@ interface PlayerCarProps {
 
 /** The getaway car: slides between lanes, tilts while steering and hops on jump. */
 export const PlayerCar = memo(function PlayerCar({ game, layout: L, skin }: PlayerCarProps) {
-  const { playerX, lane, jumpT, invulnT, elapsed, skidT, spinDir, nitroT, shield, brakeT, stats } = game;
+  const { playerX, lane, jumpT, invulnT, elapsed, skidT, spinDir, nitroT, nitroFull, shield, brakeT, stats } = game;
   const xmas = skin.pattern === 'xmas';
   const trail: TrailKind = skin.pattern === 'cookie' ? 'crumbs' : xmas ? 'sparkle' : 'smoke';
   const beamW = L.carW * 2.1;
@@ -26,7 +25,7 @@ export const PlayerCar = memo(function PlayerCar({ game, layout: L, skin }: Play
 
   const carStyle = useAnimatedStyle(() => {
     const x = L.roadLeft + (playerX.value + 0.5) * L.laneW - L.carW / 2;
-    const jumpPhase = jumpT.value > 0 ? 1 - jumpT.value / JUMP_DURATION : 0;
+    const jumpPhase = jumpT.value > 0 ? 1 - jumpT.value / stats.value.jumpSec : 0;
     const lift = Math.sin(jumpPhase * Math.PI);
     const skid = skidT.value > 0 ? 1 - skidT.value / stats.value.skidSec : 0;
     // Full spin on an oil slick (ease-out), otherwise a small lean into the turn.
@@ -48,7 +47,7 @@ export const PlayerCar = memo(function PlayerCar({ game, layout: L, skin }: Play
 
   const groundStyle = useAnimatedStyle(() => {
     const x = L.roadLeft + (playerX.value + 0.5) * L.laneW - L.carW / 2;
-    const jumpPhase = jumpT.value > 0 ? 1 - jumpT.value / JUMP_DURATION : 0;
+    const jumpPhase = jumpT.value > 0 ? 1 - jumpT.value / stats.value.jumpSec : 0;
     const lift = Math.sin(jumpPhase * Math.PI);
     const skid = skidT.value > 0 ? 1 - skidT.value / stats.value.skidSec : 0;
     // Full spin on an oil slick (ease-out), otherwise a small lean into the turn.
@@ -63,7 +62,7 @@ export const PlayerCar = memo(function PlayerCar({ game, layout: L, skin }: Play
   });
 
   const shadowStyle = useAnimatedStyle(() => {
-    const jumpPhase = jumpT.value > 0 ? 1 - jumpT.value / JUMP_DURATION : 0;
+    const jumpPhase = jumpT.value > 0 ? 1 - jumpT.value / stats.value.jumpSec : 0;
     const lift = Math.sin(jumpPhase * Math.PI);
     return {
       opacity: 1 - lift * 0.45,
@@ -82,13 +81,13 @@ export const PlayerCar = memo(function PlayerCar({ game, layout: L, skin }: Play
     const t = nitroT.value;
     const on = t > 0;
     // Fade in fast, fade out over the last 0.3 s.
-    const k = Math.min(1, t / 0.3, (stats.value.nitroSec - t) / 0.08);
+    const k = Math.min(1, t / 0.3, (nitroFull.value - t) / 0.08);
     const flicker = 0.75 + 0.25 * Math.sin(t * 61) * Math.sin(t * 23);
     return { opacity: on ? k : 0, transform: [{ scaleY: on ? flicker * k : 0.01 }] };
   });
 
   // Shield bubble: a steady ring (the pulse was a per-frame style for little gain).
-  const shieldStyle = useAnimatedStyle(() => ({ opacity: shield.value * 0.8 }));
+  const shieldStyle = useAnimatedStyle(() => ({ opacity: Math.min(1, shield.value) * (shield.value > 1 ? 1 : 0.8) }));
   const bubble = L.carH * 1.25;
   const flameW = L.carW * 0.2;
   const flameH = L.carH * 0.45;

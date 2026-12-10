@@ -396,6 +396,40 @@ function XmasBow() {
   );
 }
 
+const STARS: [number, number, number][] = [
+  [22, 40, 1.2], [70, 30, 0.9], [34, 64, 0.8], [62, 70, 1.3], [18, 100, 1], [82, 96, 0.8],
+  [40, 118, 1.1], [64, 124, 0.7], [26, 140, 0.9], [76, 150, 1.2], [50, 22, 0.7], [86, 128, 0.9],
+];
+
+/** Galaxy livery: a nebula swirl and scattered stars. */
+function StarsLivery() {
+  return (
+    <G>
+      <Path d="M10 40 C40 60 30 90 70 100 C90 104 92 130 80 150" stroke="#c084fc" strokeWidth={14} strokeOpacity={0.28} fill="none" strokeLinecap="round" />
+      <Path d="M88 30 C60 50 70 80 36 96 C16 106 14 130 30 160" stroke="#38bdf8" strokeWidth={9} strokeOpacity={0.22} fill="none" strokeLinecap="round" />
+      {STARS.map(([x, y, r], i) => (
+        <Circle key={i} cx={x} cy={y} r={r} fill="#f8fafc" opacity={0.9} />
+      ))}
+      <Path d="M58 48 L59 52 L63 53 L59 54 L58 58 L57 54 L53 53 L57 52 Z" fill="#fef9c3" />
+      <Path d="M30 120 L30.8 123 L34 124 L30.8 125 L30 128 L29.2 125 L26 124 L29.2 123 Z" fill="#fef9c3" />
+    </G>
+  );
+}
+
+/** Inferno livery: hot-rod flames licking back from the nose over the hood and sides. */
+function FlamesLivery() {
+  const flame =
+    'M14 4 L86 4 L86 40 C80 58 76 44 72 62 C68 46 64 70 58 52 C54 74 50 50 46 72 C42 52 38 70 33 48 C29 66 24 44 20 60 C16 46 14 52 14 40 Z';
+  return (
+    <G>
+      <Path d={flame} fill="#ea580c" />
+      <Path d={flame} fill="#facc15" transform="translate(50 6) scale(0.72) translate(-50 0)" />
+      <Path d="M12 80 C16 96 12 110 18 128 C14 112 20 98 14 82 Z" fill="#f97316" opacity={0.9} />
+      <Path d="M88 80 C84 96 88 110 82 128 C86 112 80 98 86 82 Z" fill="#f97316" opacity={0.9} />
+    </G>
+  );
+}
+
 /** Golden cookie badge that replaces the hood scoop. */
 function CookieEmblem({ id }: { id: string }) {
   return (
@@ -458,6 +492,8 @@ export const SportsCarArt = memo(function SportsCarArt({
         <Stripes skin={skin} />
         {cookie && <CookieLivery glaze={glaze} glazeHi={glazeHi} />}
         {xmas && <XmasLivery />}
+        {skin.pattern === 'stars' && <StarsLivery />}
+        {skin.pattern === 'flames' && <FlamesLivery />}
         {/* Hood bulge highlight */}
         <Ellipse cx={50} cy={30} rx={20} ry={16} fill={`url(#${ids.sheen})`} />
         <Ellipse cx={50} cy={94} rx={18} ry={14} fill={`url(#${ids.sheen})`} />

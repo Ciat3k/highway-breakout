@@ -13,7 +13,7 @@ import Animated, {
 import Svg, { Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 
 import { useSvgId } from '../art/svgId';
-import type { RunReward } from '../game/economy';
+import { BOOSTERS, type BoosterId, type RunReward } from '../game/economy';
 import type { RunResult } from '../game/types';
 import type { WeatherSetting } from '../storage/progress';
 import { CashPill } from './Garage';
@@ -162,6 +162,7 @@ interface ReadyProps {
   cash: number;
   festive: boolean;
   weather: WeatherSetting;
+  boosters: BoosterId[];
   onStart: () => void;
   onGarage: () => void;
   onFestive: (on: boolean) => void;
@@ -169,7 +170,7 @@ interface ReadyProps {
 }
 
 /** Start screen: tap anywhere to drive, or open the garage. */
-export function ReadyOverlay({ best, cash, festive, weather, onStart, onGarage, onFestive, onWeather }: ReadyProps) {
+export function ReadyOverlay({ best, cash, festive, weather, boosters, onStart, onGarage, onFestive, onWeather }: ReadyProps) {
   const top = useTitleSize(7, 56);
   const bottom = useTitleSize(8, 50);
   return (
@@ -207,6 +208,11 @@ export function ReadyOverlay({ best, cash, festive, weather, onStart, onGarage, 
       </Pulse>
       {best > 0 && <Text style={styles.bestSmall}>Rekord: {best.toLocaleString('pl-PL')} m</Text>}
       <GarageButton cash={cash} onPress={onGarage} />
+      {boosters.length > 0 && (
+        <Text style={styles.boosters} numberOfLines={1} adjustsFontSizeToFit>
+          Na start: {BOOSTERS.filter((b) => boosters.includes(b.id)).map((b) => b.name).join(' · ')}
+        </Text>
+      )}
       <SettingsRow festive={festive} weather={weather} onFestive={onFestive} onWeather={onWeather} />
     </Pressable>
   );
@@ -462,6 +468,7 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(148,163,184,0.35)',
   },
   garageBtnPressed: { opacity: 0.8 },
+  boosters: { color: '#fdba74', fontSize: 12, fontWeight: '900', letterSpacing: 1, marginTop: 8 },
   settings: { flexDirection: 'row', gap: 10, marginTop: 10 },
   setting: {
     flexDirection: 'row',
