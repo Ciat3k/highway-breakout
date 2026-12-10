@@ -96,7 +96,7 @@ export function computeStats(levels: UpgradeLevels): CarStats {
 // ---------------------------------------------------------------------------
 // Skins
 
-export type SkinId = 'classic' | 'drift' | 'neon' | 'interceptor' | 'gold';
+export type SkinId = 'classic' | 'drift' | 'neon' | 'interceptor' | 'gold' | 'ciast3k';
 
 export type StripeStyle = 'twin' | 'single' | 'side' | 'none';
 
@@ -115,9 +115,16 @@ export interface SkinStyle {
   underglow: string | null;
   /** Small red/blue strobes in the grille (interceptor). */
   strobes: boolean;
+  /** Special livery drawn on top of the paint. */
+  pattern?: 'cookie';
 }
 
-export type SkinUnlock = { kind: 'free' } | { kind: 'cash'; price: number } | { kind: 'record'; meters: number };
+export type SkinUnlock =
+  | { kind: 'free' }
+  | { kind: 'cash'; price: number }
+  | { kind: 'record'; meters: number }
+  /** Hidden until found in a run. */
+  | { kind: 'secret'; hint: string };
 
 export interface SkinDef {
   id: SkinId;
@@ -200,6 +207,22 @@ export const SKINS: SkinDef[] = [
       tail: '#f97316',
       underglow: '#facc15',
       strobes: false,
+    },
+  },
+  {
+    id: 'ciast3k',
+    name: 'CIAST3K',
+    unlock: { kind: 'secret', hint: 'Po 700 m na trasie czasem leży złote ciastko…' },
+    style: {
+      body: '#c98a42',
+      stripe: '#fff4e0',
+      stripeStyle: 'none',
+      accent: '#3a1c0c',
+      led: '#ffe8b0',
+      tail: '#ff8a1f',
+      underglow: '#f59e0b',
+      strobes: false,
+      pattern: 'cookie',
     },
   },
 ];

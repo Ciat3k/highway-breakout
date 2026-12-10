@@ -1,4 +1,4 @@
-import Svg, { Circle, Defs, Path, Polygon, RadialGradient, Stop } from 'react-native-svg';
+import Svg, { Circle, Defs, Ellipse, G, Path, Polygon, RadialGradient, Stop } from 'react-native-svg';
 
 import type { PickupKind } from '../game/types';
 import { useSvgId } from './svgId';
@@ -78,6 +78,49 @@ export function CoinArt({ size }: { size: number }) {
         strokeLinecap="round"
         fill="none"
       />
+    </Svg>
+  );
+}
+
+/** The secret golden cookie: glossy, chunky chips and a gold rim. */
+export function CookieArt({ size }: { size: number }) {
+  const id = useSvgId('cookie');
+  const rim = useSvgId('cookie-rim');
+  const chips: [number, number, number][] = [
+    [36, 34, 7], [62, 30, 6], [50, 52, 7.5], [30, 60, 5.5], [68, 58, 6.5], [48, 74, 5], [70, 76, 4], [26, 44, 3.5],
+  ];
+  return (
+    <Svg width={size} height={size} viewBox="0 0 100 100">
+      <Defs>
+        <RadialGradient id={id} cx="40%" cy="35%" r="70%">
+          <Stop offset="0" stopColor="#f8d48a" />
+          <Stop offset="0.6" stopColor="#d99a4e" />
+          <Stop offset="1" stopColor="#9a5c26" />
+        </RadialGradient>
+        <RadialGradient id={rim} cx="50%" cy="50%" r="50%">
+          <Stop offset="0.85" stopColor="#fde047" stopOpacity={0} />
+          <Stop offset="0.93" stopColor="#fde047" stopOpacity={0.9} />
+          <Stop offset="1" stopColor="#f59e0b" stopOpacity={0} />
+        </RadialGradient>
+      </Defs>
+      <Circle cx={50} cy={50} r={49} fill={`url(#${rim})`} />
+      {/* Slightly wobbly edge so it reads as baked, not as a coin */}
+      <Path
+        d="M50 7 C62 6 72 11 80 19 C88 27 93 37 92 50 C93 63 87 74 79 81 C71 89 61 93 50 92 C38 93 28 88 20 80 C12 72 7 62 8 50 C7 37 12 27 20 19 C28 11 38 8 50 7 Z"
+        fill={`url(#${id})`}
+        stroke="#7a4417"
+        strokeWidth={2}
+      />
+      {chips.map(([x, y, r], i) => (
+        <G key={i}>
+          <Path
+            d={`M${x - r} ${y + r * 0.3} C${x - r} ${y - r * 0.8} ${x - r * 0.1} ${y - r} ${x + r * 0.4} ${y - r * 0.85} C${x + r} ${y - r * 0.6} ${x + r * 1.05} ${y + r * 0.3} ${x + r * 0.5} ${y + r * 0.85} C${x} ${y + r * 1.1} ${x - r} ${y + r} ${x - r} ${y + r * 0.3} Z`}
+            fill="#2a120a"
+          />
+          <Ellipse cx={x - r * 0.3} cy={y - r * 0.35} rx={r * 0.38} ry={r * 0.24} fill="#8a5a3a" />
+        </G>
+      ))}
+      <Path d="M24 30 C30 20 40 15 52 14" stroke="#fff7d6" strokeWidth={4} strokeLinecap="round" fill="none" opacity={0.7} />
     </Svg>
   );
 }

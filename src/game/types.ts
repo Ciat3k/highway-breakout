@@ -1,6 +1,7 @@
 export type HazardKind = 'cone' | 'barrier' | 'car' | 'oil' | 'works';
 export type PickupKind = 'nitro' | 'shield' | 'bonus';
-export type CollectKind = PickupKind | 'coin';
+/** 'cookie' is the rare secret pickup that unlocks the CIAST3K skin. */
+export type CollectKind = PickupKind | 'coin' | 'cookie';
 export type ObstacleKind = HazardKind | CollectKind;
 
 /** One reusable obstacle in the fixed-size pool simulated on the UI thread. */

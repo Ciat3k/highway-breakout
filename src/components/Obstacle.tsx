@@ -3,7 +3,7 @@ import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reani
 
 import { Glow, SoftShadow } from '../art/Glow';
 import { OilSlickArt, RoadworksArt, WORKS_LAMPS } from '../art/Hazards';
-import { CoinArt, PICKUP_COLORS, PickupArt } from '../art/Pickups';
+import { CoinArt, CookieArt, PICKUP_COLORS, PickupArt } from '../art/Pickups';
 import { BarrierArt, ConeArt, TrafficCarArt, type TrafficVariant } from '../art/Vehicles';
 import { OBSTACLE_POOL_KINDS, obstacleSize } from '../game/constants';
 import type { GameLayout, ObstacleKind, ObstacleSlot } from '../game/types';
@@ -65,6 +65,19 @@ export function Obstacle({ index, kind, layout, obstacles, elapsed }: ObstaclePr
     return { transform: [{ scaleX: Math.max(0.12, Math.abs(c)) }] };
   });
 
+  // The secret cookie slowly turns and its halo breathes.
+  const cookieStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateY: Math.sin(elapsed.value * 3) * w * 0.06 },
+      { rotate: `${elapsed.value * 40}deg` },
+      { scale: 1 + Math.sin(elapsed.value * 6) * 0.05 },
+    ],
+  }));
+  const haloStyle = useAnimatedStyle(() => ({
+    opacity: 0.6 + 0.4 * Math.sin(elapsed.value * 4),
+    transform: [{ scale: 1 + 0.15 * Math.sin(elapsed.value * 4) }],
+  }));
+
   // Power-ups bob and pulse so they read as collectable, not as hazards.
   const bobStyle = useAnimatedStyle(() => {
     const t = elapsed.value * 4 + index;
@@ -114,6 +127,16 @@ export function Obstacle({ index, kind, layout, obstacles, elapsed }: ObstaclePr
               );
             }),
           )}
+        </>
+      )}
+      {kind === 'cookie' && (
+        <>
+          <Animated.View style={[styles.abs, { left: -w * 0.9, top: -w * 0.9 }, haloStyle]}>
+            <Glow width={w * 2.8} height={w * 2.8} color="#fbbf24" intensity={0.85} />
+          </Animated.View>
+          <Animated.View style={cookieStyle}>
+            <CookieArt size={w} />
+          </Animated.View>
         </>
       )}
       {kind === 'coin' && (

@@ -243,6 +243,114 @@ function Stripes({ skin, y = 0, h = 176, opacity = 1 }: { skin: SkinStyle; y?: n
   }
 }
 
+// --- CIAST3K secret livery: chocolate glaze, sprinkles, chips and cream drizzle.
+
+const CREAM = '#fff4e0';
+const SPRINKLES: [number, number, number, string][] = [
+  // x, y, rotation, colour
+  [22, 20, 30, '#f472b6'], [30, 32, -20, '#fff7ed'], [70, 30, 60, '#6ee7b7'], [77, 22, -40, '#fde047'],
+  [62, 40, 15, '#f472b6'], [36, 41, 75, '#6ee7b7'], [26, 44, -60, '#fde047'], [74, 44, 35, '#fff7ed'],
+  [17, 31, 80, '#60a5fa'], [83, 34, -15, '#f472b6'], [56, 6, 50, '#fde047'], [44, 7, -35, '#6ee7b7'],
+  [30, 160, 20, '#f472b6'], [70, 162, -50, '#6ee7b7'], [50, 167, 70, '#fde047'], [22, 150, -25, '#fff7ed'],
+  [79, 150, 40, '#60a5fa'], [40, 156, -70, '#fff7ed'], [60, 156, 10, '#f472b6'],
+];
+const CHIPS: [number, number, number][] = [
+  // x, y, size
+  [14, 68, 3.2], [86, 74, 3], [12, 92, 2.6], [88, 98, 3.4], [15, 116, 3], [85, 122, 2.6],
+  [38, 90, 2.8], [62, 96, 3.2], [50, 104, 2.4], [20, 132, 2.6], [80, 136, 3], [30, 82, 2.2], [70, 86, 2.2],
+];
+
+function Chip({ x, y, r }: { x: number; y: number; r: number }) {
+  return (
+    <G>
+      <Path
+        d={`M${x - r} ${y + r * 0.4} C${x - r} ${y - r * 0.8} ${x - r * 0.2} ${y - r} ${x + r * 0.3} ${y - r * 0.9} C${x + r} ${y - r * 0.7} ${x + r * 1.1} ${y + r * 0.2} ${x + r * 0.6} ${y + r * 0.8} C${x} ${y + r * 1.1} ${x - r} ${y + r} ${x - r} ${y + r * 0.4} Z`}
+        fill="#24100a"
+      />
+      <Ellipse cx={x - r * 0.3} cy={y - r * 0.35} rx={r * 0.4} ry={r * 0.25} fill="#8a5a3a" opacity={0.8} />
+    </G>
+  );
+}
+
+/** Drawn inside the body clip. */
+function CookieLivery({ glaze, glazeHi }: { glaze: string; glazeHi: string }) {
+  return (
+    <G>
+      {/* Baked crust: lighter freckles and darker toasted edges */}
+      <G fill="#f2c27b" opacity={0.25}>
+        <Ellipse cx={20} cy={78} rx={4} ry={2.5} />
+        <Ellipse cx={82} cy={110} rx={5} ry={3} />
+        <Ellipse cx={45} cy={98} rx={6} ry={3} />
+        <Ellipse cx={16} cy={125} rx={3} ry={2} />
+      </G>
+      <G stroke="#7a4a1e" strokeOpacity={0.45} strokeWidth={0.7} fill="none">
+        <Path d="M12 84 l3 3 l-1 4" />
+        <Path d="M87 88 l-3 4 l2 3" />
+        <Path d="M40 100 l4 1 l2 -3" />
+      </G>
+      {CHIPS.map(([x, y, r], i) => (
+        <Chip key={i} x={x} y={y} r={r} />
+      ))}
+      {/* Chocolate glaze over the hood with drips */}
+      <Path
+        d="M0 0 L100 0 L100 44 C96 44 96 52 92 52 C88 52 89 45 84 45 C80 45 80 49 76 49 C72 49 73 44 68 44 C64 44 64 56 60 56 C56 56 56 46 51 46 C46 46 47 51 43 51 C39 51 39 45 35 45 C31 45 31 58 27 58 C23 58 24 47 19 47 C15 47 15 51 11 51 C7 51 6 44 0 44 Z"
+        fill={`url(#${glaze})`}
+      />
+      <Path d="M18 14 C30 8 46 7 56 8" stroke={glazeHi} strokeWidth={2.4} strokeLinecap="round" fill="none" opacity={0.55} />
+      <Path d="M64 10 C70 11 75 13 78 16" stroke={glazeHi} strokeWidth={1.6} strokeLinecap="round" fill="none" opacity={0.4} />
+      {/* Glaze on the tail, dripping forward */}
+      <Path
+        d="M0 176 L100 176 L100 146 C96 146 95 140 91 140 C87 140 87 147 83 147 C79 147 79 136 75 136 C71 136 71 144 66 144 C62 144 62 141 58 141 C54 141 54 149 50 149 C46 149 46 138 42 138 C38 138 38 145 33 145 C29 145 29 141 25 141 C21 141 21 150 17 150 C13 150 12 143 8 143 C4 143 3 146 0 146 Z"
+        fill={`url(#${glaze})`}
+      />
+      {/* Cream drizzle zig-zags */}
+      <Path
+        d="M14 62 L24 70 L12 78 L24 86 L12 94 L24 102 L12 110 L24 118"
+        stroke={CREAM}
+        strokeWidth={1.4}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        fill="none"
+        opacity={0.9}
+      />
+      <Path
+        d="M86 62 L76 70 L88 78 L76 86 L88 94 L76 102 L88 110 L76 118"
+        stroke={CREAM}
+        strokeWidth={1.4}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        fill="none"
+        opacity={0.9}
+      />
+      <Path
+        d="M29 84 Q34 90 39 84 T49 84 T59 84 T69 84"
+        stroke={CREAM}
+        strokeWidth={1.6}
+        strokeLinecap="round"
+        fill="none"
+      />
+      {SPRINKLES.map(([x, y, rot, c], i) => (
+        <Rect key={i} x={x - 2.2} y={y - 0.75} width={4.4} height={1.5} rx={0.75} fill={c} transform={`rotate(${rot} ${x} ${y})`} />
+      ))}
+    </G>
+  );
+}
+
+/** Golden cookie badge that replaces the hood scoop. */
+function CookieEmblem({ id }: { id: string }) {
+  return (
+    <G>
+      <Circle cx={50} cy={32} r={10.5} fill="#1a0b05" opacity={0.5} />
+      <Circle cx={50} cy={31} r={10} fill={`url(#${id})`} stroke="#fde68a" strokeWidth={1.2} />
+      <Chip x={46} y={28} r={1.8} />
+      <Chip x={54} y={30} r={1.6} />
+      <Chip x={48} y={35} r={1.5} />
+      <Chip x={54.5} y={35.5} r={1.1} />
+      <Path d="M43 26 C45 23 48 22 51 22" stroke="#fff7d6" strokeWidth={1} strokeLinecap="round" fill="none" opacity={0.8} />
+    </G>
+  );
+}
+
 export const SportsCarArt = memo(function SportsCarArt({
   width,
   height,
@@ -255,10 +363,30 @@ export const SportsCarArt = memo(function SportsCarArt({
   const dark = shade(color, -0.55);
   const stripe = skin.stripe;
   const wing = skin.accent;
+  const cookie = skin.pattern === 'cookie';
+  const glaze = `${ids.body}cg`;
+  const glazeHi = '#a0683f';
+  const emblem = `${ids.body}ce`;
 
   return (
     <Svg width={width} height={height} viewBox={VB} preserveAspectRatio="none">
       <CarDefs ids={ids} color={color} body={body} tail={skin.tail} led={skin.led} />
+      {cookie && (
+        <Defs>
+          <LinearGradient id={glaze} x1="0" y1="0" x2="1" y2="0">
+            <Stop offset="0" stopColor="#1f0d05" />
+            <Stop offset="0.35" stopColor="#5a2d14" />
+            <Stop offset="0.5" stopColor="#6b3a1c" />
+            <Stop offset="0.7" stopColor="#4a2410" />
+            <Stop offset="1" stopColor="#1f0d05" />
+          </LinearGradient>
+          <RadialGradient id={emblem} cx="40%" cy="35%" r="70%">
+            <Stop offset="0" stopColor="#fde68a" />
+            <Stop offset="0.55" stopColor="#e0a14a" />
+            <Stop offset="1" stopColor="#8a5222" />
+          </RadialGradient>
+        </Defs>
+      )}
       <Wheels front={24} rear={118} inset={6} w={10} h={30} />
       <Mirror x={17} y={60} color={skin.stripeStyle === 'side' ? skin.accent : color} />
       <Mirror x={83} y={60} color={skin.stripeStyle === 'side' ? skin.accent : color} flip />
@@ -267,6 +395,7 @@ export const SportsCarArt = memo(function SportsCarArt({
         {/* Roof panel, then stripes over the whole length */}
         <Path d="M28 80 C40 77 60 77 72 80 L72 110 C60 112 40 112 28 110 Z" fill={shade(color, -0.12)} />
         <Stripes skin={skin} />
+        {cookie && <CookieLivery glaze={glaze} glazeHi={glazeHi} />}
         {/* Hood bulge highlight */}
         <Ellipse cx={50} cy={30} rx={20} ry={16} fill={`url(#${ids.sheen})`} />
         <Ellipse cx={50} cy={94} rx={18} ry={14} fill={`url(#${ids.sheen})`} />
@@ -283,10 +412,16 @@ export const SportsCarArt = memo(function SportsCarArt({
       {/* Front splitter */}
       <Path d="M21 11 C34 5 66 5 79 11 L80 14 C70 10 30 10 20 14 Z" fill="#0b0d12" />
       {/* Hood scoop */}
-      <Path d="M42 26 L58 26 L56.5 41 L43.5 41 Z" fill={skin.stripeStyle === 'single' ? shade(stripe, -0.4) : dark} />
-      <G stroke="#000" strokeOpacity={0.55} strokeWidth={1}>
-        <Path d="M44 30 L56 30 M44 33.5 L56 33.5 M44.5 37 L55.5 37" />
-      </G>
+      {cookie ? (
+        <CookieEmblem id={emblem} />
+      ) : (
+        <>
+          <Path d="M42 26 L58 26 L56.5 41 L43.5 41 Z" fill={skin.stripeStyle === 'single' ? shade(stripe, -0.4) : dark} />
+          <G stroke="#000" strokeOpacity={0.55} strokeWidth={1}>
+            <Path d="M44 30 L56 30 M44 33.5 L56 33.5 M44.5 37 L55.5 37" />
+          </G>
+        </>
+      )}
       {/* Panel seams */}
       <Path d="M17 52 C35 48 65 48 83 52" stroke="#000" strokeOpacity={0.35} strokeWidth={0.7} fill="none" />
       <Path d="M20 132 C38 129 62 129 80 132" stroke="#000" strokeOpacity={0.35} strokeWidth={0.7} fill="none" />
@@ -329,6 +464,15 @@ export const SportsCarArt = memo(function SportsCarArt({
       <Path d="M9 145.6 L91 145.6" stroke="#ffffff" strokeOpacity={0.3} strokeWidth={1} />
       {skin.stripeStyle !== 'side' && <Stripes skin={skin} y={145} h={9} opacity={0.85} />}
       {skin.stripeStyle === 'side' && <Path d="M9 152.5 L91 152.5" stroke={stripe} strokeWidth={1.4} />}
+      {cookie && (
+        <Path
+          d="M10 147 L16 152 L22 147 L28 152 L34 147 L40 152 L46 147 L52 152 L58 147 L64 152 L70 147 L76 152 L82 147 L88 152"
+          stroke={CREAM}
+          strokeWidth={1.3}
+          strokeLinejoin="round"
+          fill="none"
+        />
+      )}
 
       {/* Light bar + diffuser + exhausts */}
       <Path d="M15 164 L85 164 L83 169 L17 169 Z" fill={`url(#${ids.tail})`} />

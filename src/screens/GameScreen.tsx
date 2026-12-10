@@ -73,6 +73,11 @@ const FEEDBACK: Record<GameEventType, Feedback> = {
     callout: () => ({ text: 'TARCZA', sub: 'wytrzyma jedno uderzenie', color: '#38bdf8' }),
   },
   coin: { sound: 'coin' },
+  cookie: {
+    sound: 'levelup',
+    haptic: () => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success),
+    callout: () => ({ text: 'CIASTKO!', sub: 'sekretny skin CIAST3K odblokowany', color: '#fbbf24', big: true }),
+  },
   bonus: {
     sound: 'pickup',
     haptic: light,
@@ -104,8 +109,10 @@ export function GameScreen() {
   const playRef = useRef<(sound: SoundEffect) => void>(() => {});
   const [callout, setCallout] = useState<CalloutData | null>(null);
   const calloutId = useRef(0);
+  const cookieRef = useRef<() => void>(() => {});
   const onEvent = useCallback((type: GameEventType, value: number) => {
     const fb = FEEDBACK[type];
+    if (type === 'cookie') cookieRef.current();
     if (fb.sound) playRef.current(fb.sound);
     // Vibration is best effort: some devices and the web have none.
     fb.haptic?.().catch(() => {});
@@ -115,12 +122,17 @@ export function GameScreen() {
     }
     if (type === 'start' || type === 'gameover') setCallout(null);
   }, []);
-  const { progress, addRun, buyUpgrade, buySkin, selectSkin } = useProgress();
+  const { progress, addRun, buyUpgrade, buySkin, selectSkin, unlockSecret } = useProgress();
+  const secretAvailable = !progress.skins.includes('ciast3k');
+  useEffect(() => {
+    cookieRef.current = () => unlockSecret('ciast3k');
+  }, [unlockSecret]);
   const stats = useMemo(() => computeStats(progress.upgrades), [progress.upgrades]);
   const skin = getSkin(progress.skin).style;
   const { shared, controls, hud, phase, result } = useGameEngine(layout, {
     stats,
     best: progress.best,
+    secretAvailable,
     onEvent,
   });
 

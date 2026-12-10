@@ -71,6 +71,10 @@ export const TRAFFIC_MIN_SPEED_F = 0.86;
 export const LANE_SIGNAL_SEC = 0.55;
 export const TRAFFIC_LANE_CHANGE_CHANCE = 0.25;
 
+// Secret golden cookie: rare, only after this distance, only until the skin is unlocked.
+export const SECRET_COOKIE_AFTER_M = 700;
+export const SECRET_COOKIE_CHANCE = 0.04;
+
 // Coins: short trails in the open lane.
 export const COIN_TRAIL_CHANCE = 0.5;
 
@@ -96,11 +100,12 @@ const POOL_KINDS: ObstacleKind[] = [
   'shield', 'shield',
   'bonus', 'bonus',
   'coin', 'coin', 'coin', 'coin', 'coin', 'coin', 'coin', 'coin', 'coin', 'coin', 'coin', 'coin',
+  'cookie',
 ];
 
 export function isPickup(kind: ObstacleKind): boolean {
   'worklet';
-  return kind === 'nitro' || kind === 'shield' || kind === 'bonus' || kind === 'coin';
+  return kind === 'nitro' || kind === 'shield' || kind === 'bonus' || kind === 'coin' || kind === 'cookie';
 }
 
 export function createObstaclePool(): ObstacleSlot[] {
@@ -144,6 +149,8 @@ export function obstacleSize(kind: ObstacleKind, layout: GameLayout): { w: numbe
       return { w: layout.laneW * 0.92, h: layout.carH * 1.7 };
     case 'coin':
       return { w: layout.laneW * 0.3, h: layout.laneW * 0.3 };
+    case 'cookie':
+      return { w: layout.laneW * 0.56, h: layout.laneW * 0.56 };
     case 'nitro':
     case 'shield':
     case 'bonus':

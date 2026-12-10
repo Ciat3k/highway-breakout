@@ -108,7 +108,7 @@ export function PlayerCar({ game, layout: L, skin }: PlayerCarProps) {
           <Glow width={L.carW * 1.8} height={L.carH * 0.5} color="#ff2020" intensity={0.9} />
         </Animated.View>
         {[0, 1, 2].map((i) => (
-          <ExhaustPuff key={i} index={i} game={game} size={puff} left={L.carW * 0.3 - puff / 2} top={L.carH - puff * 0.2} travel={L.carH * 0.5} />
+          <ExhaustPuff key={i} index={i} game={game} crumbs={skin.pattern === 'cookie'} size={puff} left={L.carW * 0.3 - puff / 2} top={L.carH - puff * 0.2} travel={L.carH * 0.5} />
         ))}
         <Animated.View
           style={[styles.shadow, { left: -L.carW * 0.15, top: -L.carH * 0.07 }, shadowStyle]}
@@ -142,6 +142,8 @@ export function PlayerCar({ game, layout: L, skin }: PlayerCarProps) {
 
 interface PuffProps {
   index: number;
+  /** CIAST3K skin: golden cookie crumbs instead of grey smoke. */
+  crumbs: boolean;
   game: GameSharedState;
   size: number;
   left: number;
@@ -150,28 +152,41 @@ interface PuffProps {
 }
 
 /** Exhaust smoke cycling behind the car; faster at higher speed, thick tyre smoke in a skid. */
-function ExhaustPuff({ index, game, size, left, top, travel }: PuffProps) {
+function ExhaustPuff({ index, game, size, left, top, travel, crumbs }: PuffProps) {
   const { elapsed, speed, skidT, brakeT } = game;
   const style = useAnimatedStyle(() => {
     const rate = 2 + speed.value / 300;
     const phase = (elapsed.value * rate + index / 3) % 1;
     const smoke = Math.max(skidT.value > 0 ? 1 : 0, brakeT.value > 0 ? 0.5 : 0);
     return {
-      opacity: (1 - phase) * (0.18 + smoke * 0.4),
+      opacity: (1 - phase) * (crumbs ? 0.9 : 0.18 + smoke * 0.4),
       transform: [
         { translateX: (index - 1) * (4 + smoke * 14) + Math.sin(phase * 6 + index) * 3 },
         { translateY: phase * travel * (1 - smoke * 0.4) },
-        { scale: 0.5 + phase * (1.3 + smoke * 1.6) },
+        // Crumbs tumble and shrink; smoke grows.
+        { rotate: crumbs ? `${phase * 400 + index * 70}deg` : '0deg' },
+        { scale: crumbs ? 1 - phase * 0.5 : 0.5 + phase * (1.3 + smoke * 1.6) },
       ],
     };
   });
-  return <Animated.View style={[styles.puff, { width: size, height: size, borderRadius: size / 2, left, top }, style]} />;
+  return (
+    <Animated.View
+      style={[
+        styles.puff,
+        { width: size, height: size, borderRadius: size / 2, left, top },
+        crumbs && styles.crumb,
+        crumbs && { width: size * 0.45, height: size * 0.4, borderRadius: size * 0.12 },
+        style,
+      ]}
+    />
+  );
 }
 
 const styles = StyleSheet.create({
   abs: { position: 'absolute', left: 0, top: 0 },
   shadow: { position: 'absolute' },
   puff: { position: 'absolute', backgroundColor: '#cbd5e1' },
+  crumb: { backgroundColor: '#e0a85a', borderWidth: 1, borderColor: '#7a4417' },
   flame: {
     position: 'absolute',
     backgroundColor: '#f97316',

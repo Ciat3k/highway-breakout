@@ -12,6 +12,8 @@ import {
   BASE_SPEED,
   BONUS_METERS,
   COIN_TRAIL_CHANCE,
+  SECRET_COOKIE_AFTER_M,
+  SECRET_COOKIE_CHANCE,
   BRAKE_FACTOR,
   BRAKE_GAP_PENALTY,
   BRAKE_SEC,
@@ -139,6 +141,8 @@ export type GameEventType =
   | 'bonus'
   /** value: coins this run */
   | 'coin'
+  /** The secret golden cookie was picked up. */
+  | 'cookie'
   /** value: new level */
   | 'levelUp'
   | 'clean'
@@ -223,18 +227,21 @@ const PICK_NITRO = 1;
 const PICK_SHIELD = 2;
 const PICK_BONUS = 3;
 const PICK_COIN = 4;
+const PICK_COOKIE = 5;
 
 export interface EngineOptions {
   /** Upgrade-derived handling; applied from the next frame. */
   stats?: CarStats;
   /** Saved record, used to flag a new best. */
   best?: number;
+  /** Whether the secret cookie may spawn (the skin is still locked). */
+  secretAvailable?: boolean;
   onEvent?: GameEventHandler;
 }
 
 const STOCK_STATS = computeStats(STOCK_UPGRADES);
 
-export function useGameEngine(layout: GameLayout, { stats = STOCK_STATS, best = 0, onEvent }: EngineOptions = {}) {
+export function useGameEngine(layout: GameLayout, { stats = STOCK_STATS, best = 0, secretAvailable = false, onEvent }: EngineOptions = {}) {
   // Worklets need a stable JS function to call back into; it forwards to the latest handler.
   const eventRef = useRef(onEvent);
   useEffect(() => {
@@ -246,6 +253,10 @@ export function useGameEngine(layout: GameLayout, { stats = STOCK_STATS, best = 
   useEffect(() => {
     statsSV.set(stats);
   }, [stats, statsSV]);
+  const secretSV = useSharedValue(secretAvailable);
+  useEffect(() => {
+    secretSV.set(secretAvailable);
+  }, [secretAvailable, secretSV]);
   const bestRef = useRef(best);
   useEffect(() => {
     bestRef.current = best;
@@ -390,6 +401,7 @@ export function useGameEngine(layout: GameLayout, { stats = STOCK_STATS, best = 
     const distM = distance.value;
     const curLevel = level.value;
     const hasShield = shield.value > 0;
+    const cookieMayAppear = secretSV.value && distance.value > SECRET_COOKIE_AFTER_M;
     const nitroOn = nitroT.value > 0;
 
     obstacles.modify((arr) => {
@@ -432,8 +444,11 @@ export function useGameEngine(layout: GameLayout, { stats = STOCK_STATS, best = 
             placed++;
           }
         }
-        // Power-ups sit in the open lane, as a reward for taking it.
-        if (distM > PICKUP_AFTER_M && Math.random() < PICKUP_CHANCE) {
+        // Power-ups sit in the open lane, as a reward for taking it. Very rarely: the secret cookie.
+        const cookieSlot = cookieMayAppear && Math.random() < SECRET_COOKIE_CHANCE ? findSlot(arr, 'cookie', false) : -1;
+        if (cookieSlot !== -1) {
+          placeSlot(arr[cookieSlot], freeLane, y0 + L.carH * 0.6);
+        } else if (distM > PICKUP_AFTER_M && Math.random() < PICKUP_CHANCE) {
           const i = findSlot(arr, pickPickup(hasShield), false);
           if (i !== -1) placeSlot(arr[i], freeLane, y0 + L.carH * 0.6);
         }
@@ -542,6 +557,10 @@ export function useGameEngine(layout: GameLayout, { stats = STOCK_STATS, best = 
 
         if (isPickup(o.kind)) {
           o.active = false;
+          if (o.kind === 'cookie') {
+            pickKind.value = PICK_COOKIE;
+            continue;
+          }
           if (o.kind === 'coin') {
             coins.value += 1;
             if (pickKind.value === PICK_NONE) pickKind.value = PICK_COIN;
@@ -598,6 +617,11 @@ export function useGameEngine(layout: GameLayout, { stats = STOCK_STATS, best = 
     } else if (picked === PICK_BONUS) {
       distance.value += BONUS_METERS;
       scheduleOnRN(emit, 'bonus', BONUS_METERS);
+    } else if (picked === PICK_COOKIE) {
+      // One per run is enough; the screen unlocks the skin.
+      secretSV.set(false);
+      shakeT.value = Math.max(shakeT.value, 0.15);
+      scheduleOnRN(emit, 'cookie', 0);
     } else if (picked === PICK_COIN) {
       scheduleOnRN(emit, 'coin', coins.value);
     }

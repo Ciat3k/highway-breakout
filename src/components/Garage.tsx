@@ -12,6 +12,7 @@ import {
   upgradeCost,
   type SkinDef,
   type SkinId,
+  type SkinStyle,
   type UpgradeDef,
   type UpgradeId,
   type UpgradeLevels,
@@ -25,6 +26,18 @@ interface GarageProps {
   onSelectSkin: (id: SkinId) => void;
   onClose: () => void;
 }
+
+/** Locked secret skins only show a dark outline. */
+const SILHOUETTE: SkinStyle = {
+  body: '#0b0b10',
+  stripe: '#16161d',
+  stripeStyle: 'none',
+  accent: '#0b0b10',
+  led: '#1f1f28',
+  tail: '#1f1f28',
+  underglow: null,
+  strobes: false,
+};
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 
@@ -116,6 +129,8 @@ function SkinCard({
   const u = def.unlock;
   const affordable = u.kind === 'cash' && progress.cash >= u.price;
   const accent = def.style.underglow ?? def.style.body;
+  const secret = u.kind === 'secret';
+  const hidden = secret && !owned;
 
   let label: string;
   let action: (() => void) | undefined;
@@ -128,7 +143,8 @@ function SkinCard({
     action = affordable ? onBuy : undefined;
   } else if (u.kind === 'record') {
     label = `REKORD ${u.meters.toLocaleString('pl-PL')} m`;
-  } else label = 'WYBIERZ';
+  } else if (secret) label = 'SEKRET';
+  else label = 'WYBIERZ';
 
   return (
     <Pressable
@@ -136,23 +152,35 @@ function SkinCard({
       disabled={!action}
       style={({ pressed }) => [
         styles.skin,
-        selected && { borderColor: accent, backgroundColor: 'rgba(30,41,59,0.95)' },
+        secret && owned && styles.secretCard,
+        selected && { borderColor: accent, backgroundColor: secret ? '#2a1608' : 'rgba(30,41,59,0.95)' },
         pressed && styles.pressed,
       ]}
     >
+      {secret && owned && (
+        <View style={styles.secretBadge}>
+          <Text style={styles.secretBadgeText}>SEKRET</Text>
+        </View>
+      )}
       <View style={styles.skinPreview}>
-        {def.style.underglow && (
+        {def.style.underglow && !hidden && (
           <View style={styles.skinGlow}>
             <Glow width={90} height={120} color={def.style.underglow} intensity={0.6} />
           </View>
         )}
-        <View style={!owned && styles.lockedArt}>
-          <SportsCarArt width={52} height={91} skin={def.style} />
+        <View style={!owned && !hidden && styles.lockedArt}>
+          <SportsCarArt width={52} height={91} skin={hidden ? SILHOUETTE : def.style} />
         </View>
+        {hidden && <Text style={styles.secretMark}>?</Text>}
       </View>
-      <Text style={styles.skinName} numberOfLines={1}>
-        {def.name}
+      <Text style={[styles.skinName, secret && owned && styles.secretName]} numberOfLines={1}>
+        {hidden ? '???' : def.name}
       </Text>
+      {hidden && u.kind === 'secret' && (
+        <Text style={styles.secretHint} numberOfLines={2}>
+          {u.hint}
+        </Text>
+      )}
       <View
         style={[
           styles.skinTag,
@@ -306,6 +334,27 @@ const styles = StyleSheet.create({
   skinPreview: { width: 90, height: 104, alignItems: 'center', justifyContent: 'center' },
   skinGlow: { position: 'absolute', left: 0, top: -8 },
   lockedArt: { opacity: 0.4 },
+  secretCard: { borderColor: '#d97706', backgroundColor: '#1c1007' },
+  secretBadge: {
+    position: 'absolute',
+    top: 8,
+    right: 8,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+    backgroundColor: '#fbbf24',
+  },
+  secretBadgeText: { color: '#3a1c0c', fontSize: 9, fontWeight: '900', letterSpacing: 1 },
+  secretMark: {
+    position: 'absolute',
+    color: '#fbbf24',
+    fontSize: 34,
+    fontWeight: '900',
+    textShadowColor: 'rgba(251,191,36,0.8)',
+    textShadowRadius: 12,
+  },
+  secretName: { color: '#fbbf24', letterSpacing: 2, fontStyle: 'italic', fontWeight: '900' },
+  secretHint: { color: '#94a3b8', fontSize: 10, lineHeight: 13, textAlign: 'center', marginTop: 4 },
   skinName: { color: '#f8fafc', fontSize: 14, fontWeight: '800', marginTop: 6 },
   skinTag: {
     marginTop: 8,

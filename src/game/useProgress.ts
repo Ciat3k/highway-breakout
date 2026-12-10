@@ -70,10 +70,17 @@ export function useProgress() {
     [update],
   );
 
+  /** Unlocks (and equips) a secret skin found during a run. */
+  const unlockSecret = useCallback(
+    (id: SkinId) =>
+      update((p) => (p.skins.includes(id) ? null : { ...p, skins: [...p.skins, id], skin: id })),
+    [update],
+  );
+
   const selectSkin = useCallback(
     (id: SkinId) => update((p) => (p.skins.includes(id) ? { ...p, skin: id } : null)),
     [update],
   );
 
-  return { progress, loaded, addRun, buyUpgrade, buySkin, selectSkin };
+  return { progress, loaded, addRun, buyUpgrade, buySkin, selectSkin, unlockSecret };
 }
