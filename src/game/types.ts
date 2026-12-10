@@ -69,6 +69,8 @@ export interface HudState {
   brakeReady: boolean;
   /** Coins picked up this run. */
   coins: number;
+  /** 0 clear, 1 rain, 2 snow. */
+  weather: number;
 }
 
 export interface RunResult {

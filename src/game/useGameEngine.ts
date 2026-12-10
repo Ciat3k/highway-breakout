@@ -22,6 +22,21 @@ import {
   SECRET_COOKIE_CHANCE,
   BRAKE_FACTOR,
   BRAKE_GAP_PENALTY,
+  CHAIN_HIT_FACTOR,
+  CHAIN_HIT_WINDOW_SEC,
+  DOUBLE_ROW_BASE,
+  DOUBLE_ROW_MAX,
+  DOUBLE_ROW_PER_LEVEL,
+  GRIP_WEATHER_RELIEF,
+  RAIN_SLIP,
+  SNOW_SLIP,
+  SPAWN_GAP_BASE_PX,
+  SPAWN_GAP_CARS,
+  SPAWN_GAP_RAND_PX,
+  SPAWN_GAP_SPEED_SEC,
+  WEATHER_FIRST_M,
+  WEATHER_SEGMENT_M,
+  WEATHER_SEGMENT_RAND_M,
   BRAKE_SEC,
   CLEAN_AFTER_SEC,
   CLEAN_BONUS_GAP,
@@ -61,6 +76,7 @@ import {
   speedAt,
 } from './constants';
 import { computeStats, STOCK_UPGRADES, type CarStats } from './economy';
+import { createStore, type Store } from './store';
 import {
   GameStatus,
   type GameLayout,
@@ -105,6 +121,20 @@ export interface GameSharedState {
   shield: SharedValue<number>;
   /** Remaining brake time in seconds. */
   brakeT: SharedValue<number>;
+  /** Toggles a few times per second (lamps, beacons). Written only when it flips. */
+  blink: SharedValue<number>;
+  /** Faster toggle for traffic turn signals. */
+  signalBlink: SharedValue<number>;
+  /** Police lights: bit 1 = red on, bit 2 = blue on. */
+  siren: SharedValue<number>;
+  /** 0 clear, 1 rain, 2 snow. */
+  weather: SharedValue<number>;
+  /** Open lanes of the current gate (bit per lane); written only when a gate spawns. */
+  gateMask: SharedValue<number>;
+  /** Eased 0..1 strength of the rain/snow layer. */
+  weatherAmt: SharedValue<number>;
+  /** Last wet weather (1 rain, 2 snow), so the layer can fade out after it clears. */
+  wetKind: SharedValue<number>;
   /** Handling numbers from the garage upgrades. */
   stats: SharedValue<CarStats>;
   roadOffset: SharedValue<number>;
@@ -159,6 +189,8 @@ export type GameEventType =
   | 'cookie'
   /** value: new level */
   | 'levelUp'
+  /** value: new weather (0 clear, 1 rain, 2 snow) */
+  | 'weather'
   | 'clean'
   | 'danger'
   | 'gameover';
@@ -176,6 +208,7 @@ const INITIAL_HUD: HudState = {
   nitro: 0,
   brakeReady: true,
   coins: 0,
+  weather: 0,
 };
 
 function pickHazard(distanceM: number, level: number): ObstacleKind {
@@ -244,7 +277,16 @@ const PICK_BONUS = 3;
 const PICK_COIN = 4;
 const PICK_COOKIE = 5;
 
+/** Weather: 0 = clear, 1 = rain, 2 = snow. */
+export const Weather = { Clear: 0, Rain: 1, Snow: 2 } as const;
+/** 'auto' changes the weather every few hundred metres; the others fix it (testing). */
+export type WeatherMode = 'auto' | 'clear' | 'rain' | 'snow';
+const WEATHER_MODE_CODE: Record<WeatherMode, number> = { auto: -1, clear: 0, rain: 1, snow: 2 };
+
 export interface EngineOptions {
+  weatherMode?: WeatherMode;
+  /** Christmas mode: snow instead of rain in auto weather. */
+  festive?: boolean;
   /** Upgrade-derived handling; applied from the next frame. */
   stats?: CarStats;
   /** Saved record, used to flag a new best. */
@@ -256,7 +298,17 @@ export interface EngineOptions {
 
 const STOCK_STATS = computeStats(STOCK_UPGRADES);
 
-export function useGameEngine(layout: GameLayout, { stats = STOCK_STATS, best = 0, secretAvailable = false, onEvent }: EngineOptions = {}) {
+export function useGameEngine(
+  layout: GameLayout,
+  {
+    stats = STOCK_STATS,
+    best = 0,
+    secretAvailable = false,
+    weatherMode = 'auto',
+    festive = false,
+    onEvent,
+  }: EngineOptions = {},
+) {
   // Worklets need a stable JS function to call back into; it forwards to the latest handler.
   const eventRef = useRef(onEvent);
   useEffect(() => {
@@ -268,6 +320,14 @@ export function useGameEngine(layout: GameLayout, { stats = STOCK_STATS, best = 
   useEffect(() => {
     statsSV.set(stats);
   }, [stats, statsSV]);
+  const weatherModeSV = useSharedValue(WEATHER_MODE_CODE[weatherMode]);
+  useEffect(() => {
+    weatherModeSV.set(WEATHER_MODE_CODE[weatherMode]);
+  }, [weatherMode, weatherModeSV]);
+  const festiveSV = useSharedValue(festive);
+  useEffect(() => {
+    festiveSV.set(festive);
+  }, [festive, festiveSV]);
   const secretSV = useSharedValue(secretAvailable);
   useEffect(() => {
     secretSV.set(secretAvailable);
@@ -317,6 +377,19 @@ export function useGameEngine(layout: GameLayout, { stats = STOCK_STATS, best = 
   const pickKind = useSharedValue(PICK_NONE);
   const smashed = useSharedValue(0);
   const nextGateM = useSharedValue(GATE_FIRST_M);
+  const weather = useSharedValue<number>(Weather.Clear);
+  /** Eased 0..1 intensity of the current rain/snow, for the visuals. */
+  const weatherAmt = useSharedValue(0);
+  const nextWeatherM = useSharedValue(WEATHER_FIRST_M);
+  /** Discrete blink states: views that read only these re-run when they flip, not every frame. */
+  const blink = useSharedValue(0);
+  const signalBlink = useSharedValue(0);
+  /** Siren lights: bit 1 = red on, bit 2 = blue on. */
+  const siren = useSharedValue(0);
+  /** Current road slipperiness 0..~0.55, already reduced by the grip upgrade. */
+  const slipSV = useSharedValue(0);
+  const gateMask = useSharedValue(0);
+  const wetKind = useSharedValue<number>(Weather.Rain);
   const gatePassed = useSharedValue(0);
   const gateSpawned = useSharedValue(0);
   const coins = useSharedValue(0);
@@ -326,7 +399,9 @@ export function useGameEngine(layout: GameLayout, { stats = STOCK_STATS, best = 
   const spinDir = useSharedValue(1);
   const obstacles = useSharedValue<ObstacleSlot[]>(createObstaclePool());
 
-  const [hud, setHud] = useState<HudState>(INITIAL_HUD);
+  // HUD numbers go to a store, not React state: only the HUD re-renders, not the whole screen.
+  const [hudStore] = useState(() => createStore<HudState>(INITIAL_HUD));
+  const setHud = useCallback((h: HudState) => hudStore.set(h), [hudStore]);
   const [phase, setPhase] = useState<GamePhase>('ready');
   const [result, setResult] = useState<RunResult>({
     id: 0,
@@ -351,24 +426,63 @@ export function useGameEngine(layout: GameLayout, { stats = STOCK_STATS, best = 
     'worklet';
     const dt = Math.min((frame.timeSincePreviousFrame ?? 16) / 1000, 0.05);
     elapsed.value += dt;
-    hitAge.value += dt;
-    shakeT.value = Math.max(0, shakeT.value - dt);
+    // Performance: a shared value that is written notifies every view reading it, so timers
+    // that are already at rest are not written at all.
+    if (hitAge.value < 2) hitAge.value += dt;
+    if (shakeT.value > 0) shakeT.value = Math.max(0, shakeT.value - dt);
     // The siren keeps flashing on the ready and game-over screens too.
     sirenPhase.value += dt * (2.2 + 3 * (1 - policeVis.value));
+    const t = sirenPhase.value % 1;
+    const tb = (sirenPhase.value + 0.5) % 1;
+    const sirenNow =
+      (t < 0.12 || (t > 0.2 && t < 0.32) ? 1 : 0) | (tb < 0.12 || (tb > 0.2 && tb < 0.32) ? 2 : 0);
+    if (sirenNow !== siren.value) siren.value = sirenNow;
+    const blinkNow = Math.floor(elapsed.value * 3.2) % 2;
+    if (blinkNow !== blink.value) blink.value = blinkNow;
+    const signalNow = Math.floor(elapsed.value * 6) % 2;
+    if (signalNow !== signalBlink.value) signalBlink.value = signalNow;
     if (status.value !== GameStatus.Running) return;
 
     const L = layoutSV.value;
     const S = statsSV.value;
 
-    // Timers.
-    jumpT.value = Math.max(0, jumpT.value - dt);
-    jumpCd.value = Math.max(0, jumpCd.value - dt);
-    invulnT.value = Math.max(0, invulnT.value - dt);
-    slowT.value = Math.max(0, slowT.value - dt);
-    skidT.value = Math.max(0, skidT.value - dt);
-    brakeT.value = Math.max(0, brakeT.value - dt);
-    brakeCd.value = Math.max(0, brakeCd.value - dt);
-    nitroT.value = Math.max(0, nitroT.value - dt);
+    // Timers (only written while running down).
+    if (jumpT.value > 0) jumpT.value = Math.max(0, jumpT.value - dt);
+    if (jumpCd.value > 0) jumpCd.value = Math.max(0, jumpCd.value - dt);
+    if (invulnT.value > 0) invulnT.value = Math.max(0, invulnT.value - dt);
+    if (slowT.value > 0) slowT.value = Math.max(0, slowT.value - dt);
+    if (skidT.value > 0) skidT.value = Math.max(0, skidT.value - dt);
+    if (brakeT.value > 0) brakeT.value = Math.max(0, brakeT.value - dt);
+    if (brakeCd.value > 0) brakeCd.value = Math.max(0, brakeCd.value - dt);
+    if (nitroT.value > 0) nitroT.value = Math.max(0, nitroT.value - dt);
+
+    // Weather: fixed from the menu, or changing every few hundred metres.
+    const mode = weatherModeSV.value;
+    let wNow = weather.value;
+    if (mode >= 0) {
+      wNow = mode;
+    } else if (distance.value >= nextWeatherM.value) {
+      nextWeatherM.value = distance.value + WEATHER_SEGMENT_M + Math.random() * WEATHER_SEGMENT_RAND_M;
+      const wet = festiveSV.value ? Weather.Snow : Weather.Rain;
+      wNow = wNow === Weather.Clear ? wet : Math.random() < 0.6 ? Weather.Clear : wet;
+    }
+    if (wNow !== weather.value) {
+      weather.value = wNow;
+      if (wNow !== Weather.Clear) wetKind.value = wNow;
+      scheduleOnRN(emit, 'weather', wNow);
+    }
+    const wTarget = wNow === Weather.Clear ? 0 : 1;
+    if (weatherAmt.value !== wTarget) {
+      const step = dt * 0.5;
+      weatherAmt.value =
+        Math.abs(wTarget - weatherAmt.value) <= step ? wTarget : weatherAmt.value + Math.sign(wTarget - weatherAmt.value) * step;
+    }
+    // Slippery road: rain a bit, snow clearly; better grip upgrades cancel part of it.
+    const slip =
+      (wNow === Weather.Snow ? SNOW_SLIP : wNow === Weather.Rain ? RAIN_SLIP : 0) *
+      weatherAmt.value *
+      Math.max(0, 1 - S.grip * GRIP_WEATHER_RELIEF);
+    if (Math.abs(slip - slipSV.value) > 0.01 || (slip === 0 && slipSV.value !== 0)) slipSV.value = slip;
 
     // Difficulty level.
     const lvl = Math.min(MAX_LEVEL, 1 + Math.floor(distance.value / LEVEL_METERS));
@@ -382,10 +496,12 @@ export function useGameEngine(layout: GameLayout, { stats = STOCK_STATS, best = 
     const base = speedAt(distance.value, S.speedMul);
     let factor = 1;
     if (slowT.value > 0) factor *= HIT_SLOWDOWN;
-    if (brakeT.value > 0) factor *= BRAKE_FACTOR;
+    // On a slippery road the brakes bite less.
+    if (brakeT.value > 0) factor *= Math.min(0.9, BRAKE_FACTOR + slip * 0.3);
     if (nitroT.value > 0) factor *= NITRO_BOOST;
     const target = base * factor;
-    const rate = target < speedSV.value ? 9 : S.recoverRate;
+    // Slow-downs ease in instead of cutting the speed at once.
+    const rate = target < speedSV.value ? 5 : S.recoverRate;
     speedSV.value += (target - speedSV.value) * Math.min(1, dt * rate);
     const speed = speedSV.value;
     if (speed > maxSpeed.value) maxSpeed.value = speed;
@@ -457,17 +573,20 @@ export function useGameEngine(layout: GameLayout, { stats = STOCK_STATS, best = 
             mask |= 1 << second;
           }
           const g = arr[gateSlot];
-          placeSlot(g, 1, y0);
+          // Set back from the previous row, so there is time to line up for the open lane.
+          const gy = y0 - L.carH * 1.4;
+          placeSlot(g, 1, gy);
           g.mask = mask;
           g.gateState = 0;
-          // Room for the gantry above the barriers.
-          rowSpace.value = L.carH * 0.9;
+          gateMask.value = mask;
+          // Room for the gantry above the barriers, and a clear run-out behind it.
+          rowSpace.value = L.carH * 1.6 + L.carH * 1.4;
           gateSpawned.value = 1;
-          // A few coins lead into the open lane.
+          // A few coins in the open lane, behind the gantry.
           for (let c = 0; c < 3; c++) {
             const i = findSlot(arr, 'coin', false);
             if (i === -1) break;
-            placeSlot(arr[i], openLane, y0 - L.carH * 1.1 - c * L.laneW * 0.42);
+            placeSlot(arr[i], openLane, gy - L.carH * 1.1 - c * L.laneW * 0.42);
           }
         } else if (curLevel >= 2 && pattern < 0.14) {
           // Lane closure: a line of cones, sometimes with a car alongside.
@@ -487,7 +606,7 @@ export function useGameEngine(layout: GameLayout, { stats = STOCK_STATS, best = 
             }
           }
         } else {
-          const doubleChance = Math.min(0.65, 0.3 + 0.05 * curLevel);
+          const doubleChance = Math.min(DOUBLE_ROW_MAX, DOUBLE_ROW_BASE + DOUBLE_ROW_PER_LEVEL * curLevel);
           const rows = distM > DOUBLE_ROW_AFTER_M && Math.random() < doubleChance ? 2 : 1;
           let placed = 0;
           for (let l = 0; l < LANE_COUNT && placed < rows; l++) {
@@ -692,7 +811,13 @@ export function useGameEngine(layout: GameLayout, { stats = STOCK_STATS, best = 
     if (shouldSpawn) {
       const L2 = layoutSV.value;
       // Long obstacles and slow traffic push the next row further back so a lane stays reachable.
-      nextSpawn.value = L2.carH * 2.2 + 120 + Math.random() * 200 + Math.max(0, rowSpace.value);
+      // The gap also grows with speed, so the reaction time does not shrink as fast as the road speeds up.
+      nextSpawn.value =
+        L2.carH * SPAWN_GAP_CARS +
+        SPAWN_GAP_BASE_PX +
+        Math.random() * SPAWN_GAP_RAND_PX +
+        speed * SPAWN_GAP_SPEED_SEC +
+        Math.max(0, rowSpace.value);
     }
 
     // Power-ups.
@@ -724,6 +849,9 @@ export function useGameEngine(layout: GameLayout, { stats = STOCK_STATS, best = 
 
     const kindHit = hitKind.value;
     const kmhLost = Math.round(((speed * (1 - HIT_SLOWDOWN)) / PX_PER_METER) * 3.6);
+    // Chain protection: a second hit right after the first costs less, so one mistake
+    // does not snowball into a lost run.
+    const chain = cleanT.value < CHAIN_HIT_WINDOW_SEC ? CHAIN_HIT_FACTOR : 1;
     if (kindHit === HIT_SHIELD) {
       shield.value = 0;
       invulnT.value = SHIELD_INVULNERABLE_SEC;
@@ -731,8 +859,8 @@ export function useGameEngine(layout: GameLayout, { stats = STOCK_STATS, best = 
       shakeT.value = 0.2;
       scheduleOnRN(emit, 'shieldBreak', 0);
     } else if (kindHit === HIT_OIL) {
-      policeGap.value -= S.oilPenalty;
-      skidT.value = S.skidSec;
+      policeGap.value -= S.oilPenalty * (1 + slip * 0.5) * chain;
+      skidT.value = S.skidSec * (1 + slip * 0.6);
       slowT.value = SKID_SLOW_SEC;
       shakeT.value = 0.2;
       cleanT.value = 0;
@@ -742,14 +870,14 @@ export function useGameEngine(layout: GameLayout, { stats = STOCK_STATS, best = 
       spinDir.value = dir;
       lane.value = lane.value + dir;
       playerX.value = withTiming(lane.value, {
-        duration: S.skidSec * 600,
+        duration: skidT.value * 600,
         easing: Easing.inOut(Easing.quad),
       });
       scheduleOnRN(emit, 'skid', 0);
     } else if (kindHit === HIT_GATE) {
-      policeGap.value -= GATE_GAP_PENALTY;
+      policeGap.value -= GATE_GAP_PENALTY * chain;
       invulnT.value = HIT_INVULNERABLE_SEC;
-      slowT.value = S.hitSlowSec;
+      slowT.value = S.hitSlowSec * (1 + slip * 0.3);
       shakeT.value = 0.55;
       hitAge.value = 0;
       cleanT.value = 0;
@@ -757,9 +885,9 @@ export function useGameEngine(layout: GameLayout, { stats = STOCK_STATS, best = 
       scheduleOnRN(emit, 'gateHit', kmhLost);
     } else if (kindHit === HIT_CRASH || kindHit === HIT_WORKS) {
       const works = kindHit === HIT_WORKS;
-      policeGap.value -= works ? WORKS_GAP_PENALTY : HIT_GAP_PENALTY;
+      policeGap.value -= (works ? WORKS_GAP_PENALTY : HIT_GAP_PENALTY) * chain;
       invulnT.value = HIT_INVULNERABLE_SEC;
-      slowT.value = S.hitSlowSec;
+      slowT.value = S.hitSlowSec * (1 + slip * 0.3);
       shakeT.value = works ? 0.6 : 0.45;
       hitAge.value = 0;
       cleanT.value = 0;
@@ -814,6 +942,7 @@ export function useGameEngine(layout: GameLayout, { stats = STOCK_STATS, best = 
         nitro: nitroT.value / S.nitroSec,
         brakeReady: brakeCd.value <= 0,
         coins: coins.value,
+        weather: weather.value,
       });
     }
   });
@@ -825,9 +954,11 @@ export function useGameEngine(layout: GameLayout, { stats = STOCK_STATS, best = 
     if (next === lane.value) return;
     lane.set(next);
     scheduleOnRN(emit, 'swish', 0);
+    // On a slippery road the car reacts later and slides past the lane line before settling.
+    const slip = slipSV.value;
     playerX.set(withTiming(next, {
-      duration: statsSV.value.laneChangeMs,
-      easing: Easing.out(Easing.cubic),
+      duration: statsSV.value.laneChangeMs * (1 + slip * 1.2),
+      easing: slip > 0.05 ? Easing.out(Easing.back(1 + slip * 4)) : Easing.out(Easing.cubic),
     }));
   };
 
@@ -857,6 +988,26 @@ export function useGameEngine(layout: GameLayout, { stats = STOCK_STATS, best = 
     scheduleOnRN(emit, 'start', 0);
     scheduleOnRN(onStarted);
   };
+
+  /** Weather at the start line: fixed mode, or snow in festive auto mode, otherwise clear. */
+  const startWeather = useCallback(() => {
+    const code = WEATHER_MODE_CODE[weatherMode];
+    const w = code >= 0 ? code : festive ? Weather.Snow : Weather.Clear;
+    weather.set(w);
+    if (w !== Weather.Clear) wetKind.set(w);
+    weatherAmt.set(w === Weather.Clear ? 0 : 1);
+    slipSV.set(0);
+    nextWeatherM.set(WEATHER_FIRST_M);
+    setHud({ ...hudStore.get(), weather: w });
+  }, [weatherMode, festive, weather, weatherAmt, wetKind, slipSV, nextWeatherM, setHud, hudStore]);
+  // Menu changes apply right away on the start screen (mid-run, fixed modes switch live).
+  useEffect(() => {
+    if (status.get() !== GameStatus.Running) startWeather();
+  }, [startWeather, status]);
+  const startWeatherRef = useRef(startWeather);
+  useEffect(() => {
+    startWeatherRef.current = startWeather;
+  }, [startWeather]);
 
   /** Resets the run; then either drives off again or goes back to the start screen. */
   const reset = useCallback((toMenu: boolean) => {
@@ -893,6 +1044,7 @@ export function useGameEngine(layout: GameLayout, { stats = STOCK_STATS, best = 
     nextGateM.set(GATE_FIRST_M);
     obstacles.set(createObstaclePool());
     setHud(INITIAL_HUD);
+    startWeatherRef.current();
     if (toMenu) {
       setPhase('ready');
       status.set(GameStatus.Ready);
@@ -905,12 +1057,13 @@ export function useGameEngine(layout: GameLayout, { stats = STOCK_STATS, best = 
     status, lane, playerX, policeX, policeGap, policeVis, jumpT, jumpCd, invulnT, slowT,
     brakeT, brakeCd, nitroT, shield, cleanT, cleanBonusT, level, dangerArmed,
     distance, roadOffset, nextSpawn, hudTimer, obstacles, speedSV, maxSpeed, shakeT, hitAge, skidT,
-    coins, cleanStreaks, nextGateM,
+    coins, cleanStreaks, nextGateM, setHud,
   ]);
   const restart = useCallback(() => reset(false), [reset]);
   const toMenu = useCallback(() => reset(true), [reset]);
 
-  const shared: GameSharedState = {
+  // Stable object (shared values never change identity), so memoised views do not re-render.
+  const [shared] = useState<GameSharedState>(() => ({
     layout: layoutSV,
     status,
     lane,
@@ -931,13 +1084,20 @@ export function useGameEngine(layout: GameLayout, { stats = STOCK_STATS, best = 
     nitroT,
     shield,
     brakeT,
+    blink,
+    signalBlink,
+    siren,
+    weather,
+    weatherAmt,
+    wetKind,
+    gateMask,
     stats: statsSV,
     roadOffset,
     elapsed,
     obstacles,
-  };
+  }));
 
   const controls: GameControls = { moveLane, jump, brake, start, restart, toMenu };
 
-  return { shared, controls, hud, phase, result };
+  return { shared, controls, hudStore: hudStore as Store<HudState>, phase, result };
 }

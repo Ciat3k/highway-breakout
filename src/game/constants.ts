@@ -5,12 +5,12 @@ export const LANE_COUNT = 3;
 // Speed and distance (pixels per second / pixels per metre).
 export const PX_PER_METER = 20;
 export const BASE_SPEED = 320;
-export const MAX_SPEED = 900;
+export const MAX_SPEED = 860;
 /**
- * Speed eases towards MAX_SPEED: about 30 % of the way after 600 m, 55 % after 1.5 km,
- * 80 % after 3 km. (It used to be linear and reached top speed after ~1.2 km.)
+ * Speed eases towards MAX_SPEED: about 20 % of the way after 600 m, 44 % after 1.5 km,
+ * 68 % after 3 km. (Was 1900 m: the early and middle part of a run felt too fast on devices.)
  */
-export const SPEED_CURVE_M = 1900;
+export const SPEED_CURVE_M = 2600;
 
 export function speedAt(distanceM: number, mul: number): number {
   'worklet';
@@ -30,28 +30,32 @@ export const BRAKE_FACTOR = 0.6;
 export const BRAKE_GAP_PENALTY = 0.03;
 
 // Chase. policeGap: 1 = police far behind, 0 = caught.
-export const HIT_GAP_PENALTY = 0.3;
+export const HIT_GAP_PENALTY = 0.24;
 /** The police creeps closer all the time; faster on higher levels. */
-export const POLICE_CREEP_BASE = 0.006;
-export const POLICE_CREEP_PER_LEVEL = 0.003;
+export const POLICE_CREEP_BASE = 0.005;
+export const POLICE_CREEP_PER_LEVEL = 0.002;
 /** Recovery while the driving is not yet "clean". */
-export const GAP_RECOVERY_PER_SEC = 0.012;
+export const GAP_RECOVERY_PER_SEC = 0.018;
 /** Recovery after CLEAN_AFTER_SEC without a hit. */
 export const GAP_CLEAN_RECOVERY_PER_SEC = 0.05;
 export const CLEAN_AFTER_SEC = 3;
 /** Every CLEAN_BONUS_SEC of clean driving: a callout and a push back. */
 export const CLEAN_BONUS_SEC = 10;
 export const CLEAN_BONUS_GAP = 0.08;
-export const HIT_INVULNERABLE_SEC = 1.1;
-export const HIT_SLOW_SEC = 0.7;
-export const HIT_SLOWDOWN = 0.55;
+export const HIT_INVULNERABLE_SEC = 1.5;
+export const HIT_SLOW_SEC = 0.6;
+/** Speed factor right after a crash (0.7 = keeps 70 %). */
+export const HIT_SLOWDOWN = 0.7;
+/** A hit within this many seconds of the previous one costs only CHAIN_HIT_FACTOR of the penalty. */
+export const CHAIN_HIT_WINDOW_SEC = 3;
+export const CHAIN_HIT_FACTOR = 0.6;
 /** Road works are a bigger crash than a cone or a car. */
-export const WORKS_GAP_PENALTY = 0.46;
+export const WORKS_GAP_PENALTY = 0.36;
 
 // Oil slick: no crash, but a spin that pushes the car one lane over.
-export const OIL_GAP_PENALTY = 0.12;
+export const OIL_GAP_PENALTY = 0.09;
 export const SKID_SEC = 0.75;
-export const SKID_SLOW_SEC = 0.5;
+export const SKID_SLOW_SEC = 0.4;
 
 // Power-ups.
 export const NITRO_SEC = 3;
@@ -63,7 +67,7 @@ export const PICKUP_AFTER_M = 70;
 export const PICKUP_CHANCE = 0.2;
 
 // Difficulty.
-export const LEVEL_METERS = 250;
+export const LEVEL_METERS = 350;
 export const MAX_LEVEL = 9;
 
 // Traffic.
@@ -81,17 +85,37 @@ export const GATE_EVERY_MIN_M = 300;
 export const GATE_EVERY_RAND_M = 200;
 export const GATE_GAP_BONUS = 0.2;
 export const GATE_COINS = 5;
-export const GATE_GAP_PENALTY = 0.38;
+export const GATE_GAP_PENALTY = 0.3;
 
 // Coins: short trails in the open lane.
 export const COIN_TRAIL_CHANCE = 0.5;
 
 // Spawning.
 export const FIRST_SPAWN_PX = 420;
-export const DOUBLE_ROW_AFTER_M = 120;
-export const DOUBLE_ROW_CHANCE = 0.45;
-export const OIL_AFTER_M = 60;
-export const OIL_CHANCE = 0.14;
+export const DOUBLE_ROW_AFTER_M = 160;
+/** Chance of a two-hazard row: BASE + PER_LEVEL * level, capped at MAX. */
+export const DOUBLE_ROW_BASE = 0.25;
+export const DOUBLE_ROW_PER_LEVEL = 0.04;
+export const DOUBLE_ROW_MAX = 0.55;
+export const OIL_AFTER_M = 100;
+export const OIL_CHANCE = 0.11;
+/**
+ * Distance to the next row: SPAWN_GAP_CARS car lengths + BASE + random up to RAND,
+ * plus SPAWN_GAP_SPEED_SEC seconds of travel at the current speed.
+ */
+export const SPAWN_GAP_CARS = 2.4;
+export const SPAWN_GAP_BASE_PX = 140;
+export const SPAWN_GAP_RAND_PX = 180;
+export const SPAWN_GAP_SPEED_SEC = 0.3;
+
+// Weather. Slip 0..1 makes skids longer, oil worse, steering slower and slidier, brakes weaker.
+export const WEATHER_FIRST_M = 400;
+export const WEATHER_SEGMENT_M = 450;
+export const WEATHER_SEGMENT_RAND_M = 300;
+export const RAIN_SLIP = 0.25;
+export const SNOW_SLIP = 0.55;
+/** Each Przyczepność level removes this share of the weather slip (level 3 → 75 %). */
+export const GRIP_WEATHER_RELIEF = 0.25;
 export const WORKS_AFTER_M = 200;
 export const WORKS_CHANCE = 0.12;
 

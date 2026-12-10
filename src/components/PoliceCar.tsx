@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 
@@ -16,8 +17,8 @@ interface PoliceCarProps {
  * Police cruiser behind the player. Its distance mirrors the POŚCIG bar: the higher the bar,
  * the closer it rides, the faster the siren flashes, and near the top it lunges at the bumper.
  */
-export function PoliceCar({ game, layout: L }: PoliceCarProps) {
-  const { policeX, policeVis, sirenPhase, elapsed } = game;
+export const PoliceCar = memo(function PoliceCar({ game, layout: L }: PoliceCarProps) {
+  const { policeX, policeVis, siren, elapsed } = game;
 
   const carStyle = useAnimatedStyle(() => {
     const p = 1 - policeVis.value;
@@ -33,19 +34,20 @@ export function PoliceCar({ game, layout: L }: PoliceCarProps) {
     };
   });
 
-  // Classic double-flash: two quick pulses per colour; brighter as the chase heats up.
+  // Classic double-flash (engine `siren` bits); brighter as the chase heats up. Heat is rounded
+  // to 0.1 steps so the native view only changes on a flash or a visible step.
   const redStyle = useAnimatedStyle(() => {
-    const t = sirenPhase.value % 1;
-    const on = (t < 0.12) || (t > 0.2 && t < 0.32);
-    return { opacity: on ? 0.6 + (1 - policeVis.value) * 0.4 : 0.06 };
+    const heat = Math.round((1 - policeVis.value) * 10) / 10;
+    return { opacity: siren.value & 1 ? 0.6 + heat * 0.4 : 0.06 };
   });
   const blueStyle = useAnimatedStyle(() => {
-    const t = (sirenPhase.value + 0.5) % 1;
-    const on = (t < 0.12) || (t > 0.2 && t < 0.32);
-    return { opacity: on ? 0.6 + (1 - policeVis.value) * 0.4 : 0.06 };
+    const heat = Math.round((1 - policeVis.value) * 10) / 10;
+    return { opacity: siren.value & 2 ? 0.6 + heat * 0.4 : 0.06 };
   });
   // The light pools on the road grow with the pressure.
-  const glowScale = useAnimatedStyle(() => ({ transform: [{ scale: 0.85 + (1 - policeVis.value) * 0.6 }] }));
+  const glowScale = useAnimatedStyle(() => ({
+    transform: [{ scale: 0.85 + (Math.round((1 - policeVis.value) * 10) / 10) * 0.6 }],
+  }));
 
   const glowW = L.laneW * 2.6;
   const glowH = L.carH * 1.7;
@@ -71,10 +73,12 @@ export function PoliceCar({ game, layout: L }: PoliceCarProps) {
           <Glow width={glowW} height={glowH} color="#2f6bff" intensity={0.6} />
         </Animated.View>
       </Animated.View>
-      <View style={[styles.shadow, { left: -L.carW * 0.1, top: -L.carH * 0.03 }]}>
+      <View style={[styles.shadow, { left: -L.carW * 0.1, top: -L.carH * 0.03 }]} renderToHardwareTextureAndroid>
         <SoftShadow width={L.carW} height={L.carH} />
       </View>
-      <PoliceCarArt width={L.carW} height={L.carH} />
+      <View renderToHardwareTextureAndroid>
+        <PoliceCarArt width={L.carW} height={L.carH} />
+      </View>
       {/* Bright light-bar flashes on top of the art */}
       <Animated.View
         style={[styles.flash, { left: L.carW * 0.175, top: L.carH * 0.497, width: L.carW * 0.315, height: L.carH * 0.051, backgroundColor: '#ff6b7d', shadowColor: '#ff1f3d' }, redStyle]}
@@ -84,7 +88,7 @@ export function PoliceCar({ game, layout: L }: PoliceCarProps) {
       />
     </Animated.View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   abs: { position: 'absolute', left: 0, top: 0 },

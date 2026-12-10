@@ -15,6 +15,7 @@ import Svg, { Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 import { useSvgId } from '../art/svgId';
 import type { RunReward } from '../game/economy';
 import type { RunResult } from '../game/types';
+import type { WeatherSetting } from '../storage/progress';
 import { CashPill } from './Garage';
 
 function Backdrop() {
@@ -110,15 +111,65 @@ function GarageButton({ cash, onPress }: { cash: number; onPress: () => void }) 
   );
 }
 
+const WEATHER_LABEL: Record<WeatherSetting, string> = {
+  auto: 'AUTO',
+  clear: 'POGODNIE',
+  rain: 'DESZCZ',
+  snow: 'ŚNIEG',
+};
+const WEATHER_ORDER: WeatherSetting[] = ['auto', 'clear', 'rain', 'snow'];
+
+/** Festive on/off and the weather (auto, or fixed for testing). Saved with the progress. */
+function SettingsRow({
+  festive,
+  weather,
+  onFestive,
+  onWeather,
+}: {
+  festive: boolean;
+  weather: WeatherSetting;
+  onFestive: (on: boolean) => void;
+  onWeather: (w: WeatherSetting) => void;
+}) {
+  const nextWeather = WEATHER_ORDER[(WEATHER_ORDER.indexOf(weather) + 1) % WEATHER_ORDER.length];
+  return (
+    <View style={styles.settings}>
+      <Pressable
+        onPress={() => onFestive(!festive)}
+        accessibilityRole="switch"
+        accessibilityState={{ checked: festive }}
+        accessibilityLabel="Tryb świąteczny"
+        style={({ pressed }) => [styles.setting, festive && styles.settingFestive, pressed && styles.garageBtnPressed]}
+      >
+        <Text style={[styles.settingLabel, festive && styles.settingLabelFestive]}>ŚWIĘTA</Text>
+        <Text style={[styles.settingValue, festive && styles.settingValueFestive]}>{festive ? 'WŁ' : 'WYŁ'}</Text>
+      </Pressable>
+      <Pressable
+        onPress={() => onWeather(nextWeather)}
+        accessibilityRole="button"
+        accessibilityLabel={`Pogoda: ${WEATHER_LABEL[weather]}`}
+        style={({ pressed }) => [styles.setting, pressed && styles.garageBtnPressed]}
+      >
+        <Text style={styles.settingLabel}>POGODA</Text>
+        <Text style={styles.settingValue}>{WEATHER_LABEL[weather]}</Text>
+      </Pressable>
+    </View>
+  );
+}
+
 interface ReadyProps {
   best: number;
   cash: number;
+  festive: boolean;
+  weather: WeatherSetting;
   onStart: () => void;
   onGarage: () => void;
+  onFestive: (on: boolean) => void;
+  onWeather: (w: WeatherSetting) => void;
 }
 
 /** Start screen: tap anywhere to drive, or open the garage. */
-export function ReadyOverlay({ best, cash, onStart, onGarage }: ReadyProps) {
+export function ReadyOverlay({ best, cash, festive, weather, onStart, onGarage, onFestive, onWeather }: ReadyProps) {
   const top = useTitleSize(7, 56);
   const bottom = useTitleSize(8, 50);
   return (
@@ -148,6 +199,7 @@ export function ReadyOverlay({ best, cash, onStart, onGarage }: ReadyProps) {
         <Hint icon="↕" text="W górę lub stuknij: skok · w dół: hamowanie" />
         <Hint icon="!" text="Uderzenia i olej przybliżają radiowóz, czysta jazda go oddala" />
         <Hint icon="●" text="Zbieraj monety i power-upy, ulepszaj auto w garażu" />
+        <Hint icon="☂" text="Deszcz i śnieg są śliskie – pomaga ulepszenie Przyczepność" />
       </View>
 
       <Pulse>
@@ -155,6 +207,7 @@ export function ReadyOverlay({ best, cash, onStart, onGarage }: ReadyProps) {
       </Pulse>
       {best > 0 && <Text style={styles.bestSmall}>Rekord: {best.toLocaleString('pl-PL')} m</Text>}
       <GarageButton cash={cash} onPress={onGarage} />
+      <SettingsRow festive={festive} weather={weather} onFestive={onFestive} onWeather={onWeather} />
     </Pressable>
   );
 }
@@ -409,6 +462,23 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(148,163,184,0.35)',
   },
   garageBtnPressed: { opacity: 0.8 },
+  settings: { flexDirection: 'row', gap: 10, marginTop: 10 },
+  setting: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 8,
+    paddingHorizontal: 14,
+    borderRadius: 999,
+    backgroundColor: 'rgba(15,23,42,0.92)',
+    borderWidth: 1,
+    borderColor: 'rgba(148,163,184,0.35)',
+  },
+  settingFestive: { borderColor: '#22c55e', backgroundColor: 'rgba(127,29,29,0.85)' },
+  settingLabel: { color: '#94a3b8', fontSize: 11, fontWeight: '900', letterSpacing: 1.5 },
+  settingLabelFestive: { color: '#fecaca' },
+  settingValue: { color: '#f8fafc', fontSize: 13, fontWeight: '900', fontStyle: 'italic', letterSpacing: 1 },
+  settingValueFestive: { color: '#bbf7d0' },
   garageText: { color: '#f8fafc', fontSize: 15, fontWeight: '900', fontStyle: 'italic', letterSpacing: 2 },
   buttonPressed: { transform: [{ translateY: 2 }], borderBottomWidth: 2 },
   buttonText: { color: '#052e16', fontSize: 19, fontWeight: '900', fontStyle: 'italic', letterSpacing: 1.5 },

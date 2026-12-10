@@ -2,6 +2,7 @@ import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from 'expo-aud
 import { useCallback, useEffect, useRef } from 'react';
 
 import { BASE_SPEED, MAX_SPEED, PX_PER_METER } from '../game/constants';
+import type { Store } from '../game/store';
 import type { GamePhase, HudState } from '../game/types';
 
 /** One-shot effects the game can trigger. */
@@ -85,7 +86,7 @@ function createPlayers(): Players {
 
 interface GameAudioOptions {
   phase: GamePhase;
-  hud: HudState;
+  hud: Store<HudState>;
   muted: boolean;
 }
 
@@ -151,15 +152,30 @@ export function useGameAudio({ phase, hud, muted }: GameAudioOptions) {
     p.music.play();
   }, [phase, muted]);
 
-  // Engine pitch follows speed, siren volume follows how close the police is.
+  // Engine pitch follows speed, siren volume follows how close the police is. Subscribed to the
+  // HUD store directly (no re-render), and the native players are only touched on a real change.
   useEffect(() => {
-    const p = players.current;
-    if (!p || !loopsOn) return;
-    const speedFrac = Math.max(0, Math.min(1, (hud.kmh - MIN_KMH) / (MAX_KMH - MIN_KMH)));
-    p.engine.setPlaybackRate(0.85 + speedFrac * 1.0);
-    p.engine.volume = ENGINE_VOLUME + speedFrac * 0.15;
-    p.siren.volume = 0.1 + Math.max(0, Math.min(1, hud.pressure)) * 0.55;
-  }, [hud.kmh, hud.pressure, loopsOn]);
+    if (!loopsOn) return;
+    let lastKmh = -100;
+    let lastPressure = -1;
+    const apply = () => {
+      const p = players.current;
+      if (!p) return;
+      const { kmh, pressure } = hud.get();
+      if (Math.abs(kmh - lastKmh) >= 4) {
+        lastKmh = kmh;
+        const speedFrac = Math.max(0, Math.min(1, (kmh - MIN_KMH) / (MAX_KMH - MIN_KMH)));
+        p.engine.setPlaybackRate(0.85 + speedFrac * 1.0);
+        p.engine.volume = ENGINE_VOLUME + speedFrac * 0.15;
+      }
+      if (Math.abs(pressure - lastPressure) >= 0.03) {
+        lastPressure = pressure;
+        p.siren.volume = 0.1 + Math.max(0, Math.min(1, pressure)) * 0.55;
+      }
+    };
+    apply();
+    return hud.subscribe(apply);
+  }, [hud, loopsOn]);
 
   return play;
 }

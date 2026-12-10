@@ -17,6 +17,7 @@ import {
   type UpgradeId,
   type UpgradeLevels,
 } from '../game/economy';
+import { GRIP_WEATHER_RELIEF } from '../game/constants';
 import type { Progress } from '../storage/progress';
 
 interface GarageProps {
@@ -49,7 +50,7 @@ function effectLine(id: UpgradeId, levels: UpgradeLevels): string {
     case 'engine':
       return `Prędkość +${pct(s.speedMul - 1)} · powrót do tempa +${pct(s.recoverRate / base.recoverRate - 1)}`;
     case 'grip':
-      return `Poślizg −${pct(1 - s.skidSec / base.skidSec)} · zmiana pasa −${pct(1 - s.laneChangeMs / base.laneChangeMs)}`;
+      return `Śliskość deszcz/śnieg −${pct(s.grip * GRIP_WEATHER_RELIEF)} · poślizg −${pct(1 - s.skidSec / base.skidSec)} · pas −${pct(1 - s.laneChangeMs / base.laneChangeMs)}`;
     case 'nitro':
       return `Nitro ${s.nitroSec.toFixed(1).replace('.', ',')} s · odpychanie +${pct(s.nitroGapBonus / base.nitroGapBonus - 1)}`;
   }
@@ -127,18 +128,22 @@ function SkinCard({
   const owned = progress.skins.includes(def.id);
   const selected = progress.skin === def.id;
   const u = def.unlock;
-  const affordable = u.kind === 'cash' && progress.cash >= u.price;
+  const event = u.kind === 'event';
+  // Event skins can be bought and driven only while the festive mode is on.
+  const eventOff = event && !progress.festive;
+  const affordable = (u.kind === 'cash' || (event && !eventOff)) && progress.cash >= u.price;
   const accent = def.style.underglow ?? def.style.body;
   const secret = u.kind === 'secret';
   const hidden = secret && !owned;
 
   let label: string;
   let action: (() => void) | undefined;
-  if (selected) label = 'WYBRANY';
+  if (eventOff) label = 'TYLKO W ŚWIĘTA';
+  else if (selected) label = 'WYBRANY';
   else if (owned) {
     label = 'WYBIERZ';
     action = onSelect;
-  } else if (u.kind === 'cash') {
+  } else if (u.kind === 'cash' || u.kind === 'event') {
     label = `KUP · ${u.price}`;
     action = affordable ? onBuy : undefined;
   } else if (u.kind === 'record') {
@@ -153,6 +158,7 @@ function SkinCard({
       style={({ pressed }) => [
         styles.skin,
         secret && owned && styles.secretCard,
+        event && styles.eventCard,
         selected && { borderColor: accent, backgroundColor: secret ? '#2a1608' : 'rgba(30,41,59,0.95)' },
         pressed && styles.pressed,
       ]}
@@ -162,13 +168,18 @@ function SkinCard({
           <Text style={styles.secretBadgeText}>SEKRET</Text>
         </View>
       )}
+      {event && (
+        <View style={[styles.secretBadge, styles.eventBadge]}>
+          <Text style={[styles.secretBadgeText, styles.eventBadgeText]}>EVENT</Text>
+        </View>
+      )}
       <View style={styles.skinPreview}>
         {def.style.underglow && !hidden && (
           <View style={styles.skinGlow}>
             <Glow width={90} height={120} color={def.style.underglow} intensity={0.6} />
           </View>
         )}
-        <View style={!owned && !hidden && styles.lockedArt}>
+        <View style={((!owned && !hidden) || eventOff) && styles.lockedArt}>
           <SportsCarArt width={52} height={91} skin={hidden ? SILHOUETTE : def.style} />
         </View>
         {hidden && <Text style={styles.secretMark}>?</Text>}
@@ -184,8 +195,8 @@ function SkinCard({
       <View
         style={[
           styles.skinTag,
-          selected && { backgroundColor: accent },
-          !owned && !affordable && styles.skinTagLocked,
+          selected && !eventOff && { backgroundColor: accent },
+          ((!owned && !affordable) || eventOff) && styles.skinTagLocked,
         ]}
       >
         <Text style={[styles.skinTagText, selected && styles.skinTagTextSel]} numberOfLines={1}>
@@ -335,6 +346,9 @@ const styles = StyleSheet.create({
   skinGlow: { position: 'absolute', left: 0, top: -8 },
   lockedArt: { opacity: 0.4 },
   secretCard: { borderColor: '#d97706', backgroundColor: '#1c1007' },
+  eventCard: { borderColor: 'rgba(34,197,94,0.55)', backgroundColor: '#0a1a10' },
+  eventBadge: { backgroundColor: '#dc2626' },
+  eventBadgeText: { color: '#f8fafc' },
   secretBadge: {
     position: 'absolute',
     top: 8,

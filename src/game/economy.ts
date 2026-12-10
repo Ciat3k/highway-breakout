@@ -33,7 +33,7 @@ export const UPGRADES: UpgradeDef[] = [
   {
     id: 'grip',
     name: 'PRZYCZEPNOŚĆ',
-    perk: 'Krótszy poślizg na oleju, szybsza zmiana pasa i krótszy odstęp między hamowaniami',
+    perk: 'Mniejszy poślizg w deszczu i na śniegu, krótszy poślizg na oleju, szybsza zmiana pasa',
     color: '#22d3ee',
     costs: [50, 140, 300],
   },
@@ -72,6 +72,8 @@ export interface CarStats {
   brakeCooldown: number;
   /** Seconds of nitro. */
   nitroSec: number;
+  /** Przyczepność level 0..3: cancels part of the rain/snow slip. */
+  grip: number;
   /** How far one nitro pushes the police back (fraction of the POŚCIG bar). */
   nitroGapBonus: number;
 }
@@ -83,20 +85,21 @@ export function computeStats(levels: UpgradeLevels): CarStats {
   return {
     speedMul: 1 + e * 0.05,
     recoverRate: 2.5 * (1 + e * 0.35),
-    hitSlowSec: 0.7 * (1 - e * 0.15),
+    hitSlowSec: 0.6 * (1 - e * 0.15),
     skidSec: 0.75 * (1 - g * 0.17),
-    oilPenalty: 0.12 * (1 - g * 0.2),
+    oilPenalty: 0.09 * (1 - g * 0.2),
     laneChangeMs: Math.round(140 * (1 - g * 0.12)),
     brakeCooldown: 2 - g * 0.35,
     nitroSec: 3 + n * 0.8,
     nitroGapBonus: 0.22 + n * 0.06,
+    grip: g,
   };
 }
 
 // ---------------------------------------------------------------------------
 // Skins
 
-export type SkinId = 'classic' | 'drift' | 'neon' | 'interceptor' | 'gold' | 'ciast3k';
+export type SkinId = 'classic' | 'drift' | 'neon' | 'interceptor' | 'gold' | 'ciast3k' | 'xmas';
 
 export type StripeStyle = 'twin' | 'single' | 'side' | 'none';
 
@@ -116,7 +119,7 @@ export interface SkinStyle {
   /** Small red/blue strobes in the grille (interceptor). */
   strobes: boolean;
   /** Special livery drawn on top of the paint. */
-  pattern?: 'cookie';
+  pattern?: 'cookie' | 'xmas';
 }
 
 export type SkinUnlock =
@@ -124,7 +127,9 @@ export type SkinUnlock =
   | { kind: 'cash'; price: number }
   | { kind: 'record'; meters: number }
   /** Hidden until found in a run. */
-  | { kind: 'secret'; hint: string };
+  | { kind: 'secret'; hint: string }
+  /** Event skin: can be bought only while the festive mode is on. */
+  | { kind: 'event'; price: number };
 
 export interface SkinDef {
   id: SkinId;
@@ -225,7 +230,28 @@ export const SKINS: SkinDef[] = [
       pattern: 'cookie',
     },
   },
+  {
+    id: 'xmas',
+    name: 'Świąteczny drift',
+    unlock: { kind: 'event', price: 300 },
+    style: {
+      body: '#b91c1c',
+      stripe: '#f8fafc',
+      stripeStyle: 'none',
+      accent: '#14532d',
+      led: '#fef9c3',
+      tail: '#ef4444',
+      underglow: '#22c55e',
+      strobes: false,
+      pattern: 'xmas',
+    },
+  },
 ];
+
+/** Skins that only work with the festive mode on; with it off the car falls back to the classic one. */
+export function isEventSkin(id: SkinId): boolean {
+  return getSkin(id).unlock.kind === 'event';
+}
 
 export function getSkin(id: SkinId): SkinDef {
   return SKINS.find((s) => s.id === id) ?? SKINS[0];

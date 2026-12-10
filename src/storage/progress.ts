@@ -1,5 +1,8 @@
 import { STOCK_UPGRADES, SKINS, type SkinId, type UpgradeLevels } from '../game/economy';
 
+export type WeatherSetting = 'auto' | 'clear' | 'rain' | 'snow';
+const WEATHER_SETTINGS: WeatherSetting[] = ['auto', 'clear', 'rain', 'snow'];
+
 /** Everything saved between sessions. */
 export interface Progress {
   cash: number;
@@ -7,6 +10,10 @@ export interface Progress {
   upgrades: UpgradeLevels;
   skins: SkinId[];
   skin: SkinId;
+  /** Christmas event on/off (snow, winter road, event skin). */
+  festive: boolean;
+  /** Weather: auto changes every few hundred metres; the rest fix it (testing). */
+  weather: WeatherSetting;
 }
 
 export const DEFAULT_PROGRESS: Progress = {
@@ -15,6 +22,8 @@ export const DEFAULT_PROGRESS: Progress = {
   upgrades: { ...STOCK_UPGRADES },
   skins: ['classic'],
   skin: 'classic',
+  festive: false,
+  weather: 'auto',
 };
 
 const KEY = 'highway-breakout/progress/v1';
@@ -71,6 +80,8 @@ function sanitize(raw: unknown): Progress {
     upgrades: { engine: clampLevel(up.engine), grip: clampLevel(up.grip), nitro: clampLevel(up.nitro) },
     skins,
     skin,
+    festive: r.festive === true,
+    weather: WEATHER_SETTINGS.includes(r.weather as WeatherSetting) ? (r.weather as WeatherSetting) : 'auto',
   };
 }
 

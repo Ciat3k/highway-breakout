@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { DEFAULT_PROGRESS, loadProgress, saveProgress, type Progress } from '../storage/progress';
+import { DEFAULT_PROGRESS, loadProgress, saveProgress, type Progress, type WeatherSetting } from '../storage/progress';
 import { SKINS, upgradeCost, getSkin, type SkinId, type UpgradeId } from './economy';
 
 /** Grants every skin whose record milestone is reached. */
@@ -64,7 +64,8 @@ export function useProgress() {
     (id: SkinId) =>
       update((p) => {
         const unlock = getSkin(id).unlock;
-        if (p.skins.includes(id) || unlock.kind !== 'cash' || p.cash < unlock.price) return null;
+        const buyable = unlock.kind === 'cash' || (unlock.kind === 'event' && p.festive);
+        if (p.skins.includes(id) || !buyable || p.cash < unlock.price) return null;
         return { ...p, cash: p.cash - unlock.price, skins: [...p.skins, id], skin: id };
       }),
     [update],
@@ -82,5 +83,12 @@ export function useProgress() {
     [update],
   );
 
-  return { progress, loaded, addRun, buyUpgrade, buySkin, selectSkin, unlockSecret };
+  const setFestive = useCallback((on: boolean) => update((p) => (p.festive === on ? null : { ...p, festive: on })), [update]);
+
+  const setWeather = useCallback(
+    (weather: WeatherSetting) => update((p) => (p.weather === weather ? null : { ...p, weather })),
+    [update],
+  );
+
+  return { progress, loaded, addRun, buyUpgrade, buySkin, selectSkin, unlockSecret, setFestive, setWeather };
 }

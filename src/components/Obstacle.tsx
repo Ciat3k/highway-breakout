@@ -1,13 +1,28 @@
+import { memo } from 'react';
 import { StyleSheet, View } from 'react-native';
-import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 
 import { Glow, SoftShadow } from '../art/Glow';
 import { OilSlickArt, RoadworksArt, WORKS_LAMPS } from '../art/Hazards';
 import { GantryArt, LaneSignArt, OpenZoneArt } from '../art/Gate';
 import { CoinArt, CookieArt, PICKUP_COLORS, PickupArt } from '../art/Pickups';
 import { BarrierArt, ConeArt, TrafficCarArt, type TrafficVariant } from '../art/Vehicles';
-import { OBSTACLE_POOL_KINDS, obstacleSize } from '../game/constants';
-import type { GameLayout, ObstacleKind, ObstacleSlot } from '../game/types';
+import { OBSTACLE_POOL_KINDS, isPickup, obstacleSize } from '../game/constants';
+import type { GameLayout, ObstacleKind } from '../game/types';
+import type { GameSharedState } from '../game/useGameEngine';
+
+/*
+ * Performance notes (Android):
+ * - The obstacle array changes every frame, so every animated style that reads it re-runs every
+ *   frame. Each slot therefore has ONE such style (position; pickups also bob in it), plus one for
+ *   a traffic car's turn signal.
+ * - Lamps and beacons read the discrete `blink` value, which flips ~3 times a second, so their
+ *   styles run only then. Gate lanes read `gateMask`, which changes only when a gate spawns.
+ * - Each kind is its own component, so a slot only creates the hooks it needs.
+ * - Static art is rasterised once (renderToHardwareTextureAndroid) and only moved afterwards.
+ */
+
+type Game = GameSharedState;
 
 const TRAFFIC: { color: string; variant: TrafficVariant }[] = [
   { color: '#2563eb', variant: 'sedan' },
@@ -25,39 +40,170 @@ function carOrdinal(index: number): number {
   return n;
 }
 
-interface GateLaneProps {
+interface BodyProps {
   index: number;
+  game: Game;
+  w: number;
+  h: number;
+}
+
+/** Amber blinker lamps of a traffic car; one style moves them to the signalled side. */
+function TurnSignals({ index, game, w, h }: BodyProps) {
+  const { obstacles, signalBlink } = game;
+  const size = w * 0.55;
+  const style = useAnimatedStyle(() => {
+    const o = obstacles.value[index];
+    const dir = o && o.active ? o.signalDir : 0;
+    return {
+      opacity: dir !== 0 && signalBlink.value === 1 ? 1 : 0,
+      transform: [{ translateX: dir > 0 ? w * 0.84 : 0 }],
+    };
+  });
+  return (
+    <Animated.View style={[styles.abs, { left: w * 0.08 - size / 2, top: 0, width: size, height: h }, style]}>
+      <View style={[styles.abs, { top: h * 0.08 - size / 2 }]}>
+        <Glow width={size} height={size} color="#ffb020" intensity={1} />
+      </View>
+      <View style={[styles.abs, { top: h * 0.92 - size / 2 }]}>
+        <Glow width={size} height={size} color="#ffb020" intensity={1} />
+      </View>
+    </Animated.View>
+  );
+}
+
+function CarBody({ index, game, w, h }: BodyProps) {
+  const traffic = TRAFFIC[carOrdinal(index) % TRAFFIC.length];
+  return (
+    <>
+      <View style={[styles.abs, { left: -w * 0.1, top: -h * 0.03 }]} renderToHardwareTextureAndroid>
+        <SoftShadow width={w} height={h} />
+      </View>
+      {/* One tail-light glow (the headlight glow was dropped: barely visible, costly to blend). */}
+      <View style={[styles.abs, { left: -w * 0.25, top: h * 0.82 }]}>
+        <Glow width={w * 1.5} height={h * 0.45} color="#ff2020" intensity={0.45} />
+      </View>
+      <View renderToHardwareTextureAndroid>
+        <TrafficCarArt width={w} height={h} color={traffic.color} variant={traffic.variant} />
+      </View>
+      <TurnSignals index={index} game={game} w={w} h={h} />
+    </>
+  );
+}
+
+/** Two blinking amber lamps; the pair alternates with neighbouring slots. */
+function useLampStyles(game: Game, index: number) {
+  const { blink } = game;
+  const phase = index % 2;
+  const a = useAnimatedStyle(() => ({ opacity: blink.value === phase ? 1 : 0.15 }));
+  const b = useAnimatedStyle(() => ({ opacity: blink.value === phase ? 0.15 : 1 }));
+  return [a, b] as const;
+}
+
+function BarrierBody({ index, game, w, h }: BodyProps) {
+  const [lamp] = useLampStyles(game, index);
+  return (
+    <>
+      <View renderToHardwareTextureAndroid>
+        <BarrierArt width={w} height={h} />
+      </View>
+      {[13 / 105, 92 / 105].map((fx) => (
+        <Animated.View
+          key={fx}
+          style={[styles.abs, { left: fx * w - h * 0.9, top: (5 / 30) * h - h * 0.9 }, lamp]}
+        >
+          <Glow width={h * 1.8} height={h * 1.8} color="#fbbf24" intensity={0.9} />
+        </Animated.View>
+      ))}
+    </>
+  );
+}
+
+function WorksBody({ index, game, w, h }: BodyProps) {
+  const [lampA, lampB] = useLampStyles(game, index);
+  const size = w * 0.42;
+  return (
+    <>
+      <View renderToHardwareTextureAndroid>
+        <RoadworksArt width={w} height={h} />
+      </View>
+      {WORKS_LAMPS.map((l, i) => (
+        <Animated.View
+          key={i}
+          style={[
+            styles.abs,
+            { left: (l.x / 100) * w - size / 2, top: (l.y / 190) * h - size / 2 },
+            i % 2 === 0 ? lampA : lampB,
+          ]}
+        >
+          <Glow width={size} height={size} color="#fbbf24" intensity={0.9} />
+        </Animated.View>
+      ))}
+    </>
+  );
+}
+
+function CoinBody({ w }: { w: number }) {
+  // Static coin with a soft glow: the spin animation cost a per-frame style on 12 slots.
+  return (
+    <View renderToHardwareTextureAndroid>
+      <View style={[styles.abs, { left: -w * 0.5, top: -w * 0.5 }]}>
+        <Glow width={w * 2} height={w * 2} color="#facc15" intensity={0.45} />
+      </View>
+      <CoinArt size={w} />
+    </View>
+  );
+}
+
+function CookieBody({ game, w }: { game: Game; w: number }) {
+  const { elapsed } = game;
+  // Only one cookie slot exists, so its slow turn is cheap; the halo is static.
+  const turn = useAnimatedStyle(() => ({ transform: [{ rotate: `${elapsed.value * 40}deg` }] }));
+  return (
+    <>
+      <View style={[styles.abs, { left: -w * 0.9, top: -w * 0.9 }]}>
+        <Glow width={w * 2.8} height={w * 2.8} color="#fbbf24" intensity={0.85} />
+      </View>
+      <Animated.View style={turn}>
+        <CookieArt size={w} />
+      </Animated.View>
+    </>
+  );
+}
+
+function PickupBody({ kind, w }: { kind: 'nitro' | 'shield' | 'bonus'; w: number }) {
+  return (
+    <View renderToHardwareTextureAndroid>
+      <View style={[styles.abs, { left: -w * 0.6, top: -w * 0.6 }]}>
+        <Glow width={w * 2.2} height={w * 2.2} color={PICKUP_COLORS[kind].main} intensity={0.7} />
+      </View>
+      <PickupArt kind={kind} size={w} />
+    </View>
+  );
+}
+
+interface GateLaneProps {
   lane: number;
   layout: GameLayout;
   h: number;
   signSize: number;
   signTop: number;
-  obstacles: SharedValue<ObstacleSlot[]>;
-  elapsed: SharedValue<number>;
+  game: Game;
   /** Ground layer (zone, barrier, lamps) or the sign hanging on the gantry. */
   part: 'ground' | 'sign';
 }
 
 /** One lane of a chase gate: barrier + red cross when closed, green zone + arrow when open. */
-function GateLane({ index, lane, layout, h, signSize, signTop, obstacles, elapsed, part }: GateLaneProps) {
+function GateLane({ lane, layout, h, signSize, signTop, game, part }: GateLaneProps) {
+  const { gateMask, blink } = game;
   const bit = 1 << lane;
-  const openStyle = useAnimatedStyle(() => {
-    const o = obstacles.value[index];
-    const open = !!o && (o.mask & bit) !== 0;
-    return { opacity: open ? 0.65 + 0.35 * Math.sin(elapsed.value * 7) : 0 };
-  });
-  const openSign = useAnimatedStyle(() => {
-    const o = obstacles.value[index];
-    return { opacity: o && (o.mask & bit) !== 0 ? 1 : 0 };
-  });
-  const closedStyle = useAnimatedStyle(() => {
-    const o = obstacles.value[index];
-    return { opacity: o && (o.mask & bit) === 0 ? 1 : 0 };
-  });
+  const openStyle = useAnimatedStyle(() => ({
+    opacity: (gateMask.value & bit) !== 0 ? (blink.value === 1 ? 1 : 0.6) : 0,
+  }));
+  const openSign = useAnimatedStyle(() => ({ opacity: (gateMask.value & bit) !== 0 ? 1 : 0 }));
+  const closedStyle = useAnimatedStyle(() => ({ opacity: (gateMask.value & bit) === 0 ? 1 : 0 }));
   const lampStyle = useAnimatedStyle(() => {
-    const o = obstacles.value[index];
-    const closed = !!o && (o.mask & bit) === 0;
-    return { opacity: closed ? ((elapsed.value * 3 + lane * 0.5) % 1 < 0.5 ? 1 : 0.2) : 0 };
+    const closed = (gateMask.value & bit) === 0;
+    return { opacity: closed ? (blink.value === lane % 2 ? 1 : 0.2) : 0 };
   });
   const L = layout;
   const x = lane * L.laneW;
@@ -77,7 +223,7 @@ function GateLane({ index, lane, layout, h, signSize, signTop, obstacles, elapse
   }
   return (
     <>
-      <Animated.View style={[styles.abs, { left: x, top: -h * 1.8, width: L.laneW, height: h * 4.6 }, openStyle]}>
+      <Animated.View style={[styles.abs, { left: x, top: -h * 1.8 }, openStyle]}>
         <OpenZoneArt width={L.laneW} height={h * 4.6} />
       </Animated.View>
       <Animated.View style={[styles.abs, { left: x + L.laneW * 0.04, top: 0 }, closedStyle]}>
@@ -86,7 +232,7 @@ function GateLane({ index, lane, layout, h, signSize, signTop, obstacles, elapse
       {[0.12, 0.88].map((fx) => (
         <Animated.View
           key={fx}
-          style={[styles.abs, { left: x + L.laneW * fx - lamp / 2, top: -lamp * 0.35, width: lamp, height: lamp }, lampStyle]}
+          style={[styles.abs, { left: x + L.laneW * fx - lamp / 2, top: -lamp * 0.35 }, lampStyle]}
         >
           <Glow width={lamp} height={lamp} color="#ef4444" intensity={0.9} />
         </Animated.View>
@@ -99,63 +245,40 @@ function GateLane({ index, lane, layout, h, signSize, signTop, obstacles, elapse
  * Chase gate. The ground layer (barriers, green zone) is drawn with the other obstacles;
  * the overhead layer (gantry, signs, strobes) is drawn above the cars, which drive under it.
  */
-function Gate({
-  index,
-  layout: L,
-  h,
-  obstacles,
-  elapsed,
-  layer,
-}: Omit<GateLaneProps, 'lane' | 'signSize' | 'signTop' | 'part'> & { layer: 'ground' | 'overhead' }) {
+function Gate({ layout: L, h, game, layer }: { layout: GameLayout; h: number; game: Game; layer: 'ground' | 'overhead' }) {
+  const { siren } = game;
   const gantryH = L.laneW * 0.55;
   const gantryW = L.roadWidth + L.laneW * 0.5;
   const gantryTop = -gantryH - h * 1.4;
   const signSize = gantryH * 0.86;
+  const signTop = gantryTop + (gantryH - signSize) / 2;
   const strobe = gantryH * 2.2;
-  const red = useAnimatedStyle(() => ({ opacity: (elapsed.value * 2.6) % 1 < 0.5 ? 1 : 0.1 }));
-  const blue = useAnimatedStyle(() => ({ opacity: (elapsed.value * 2.6) % 1 < 0.5 ? 0.1 : 1 }));
+  const red = useAnimatedStyle(() => ({ opacity: siren.value & 1 ? 1 : 0.1 }));
+  const blue = useAnimatedStyle(() => ({ opacity: siren.value & 2 ? 1 : 0.1 }));
   if (layer === 'ground') {
     return (
       <>
-      {/* Shadow of the gantry on the asphalt */}
-      <View
-        style={[styles.abs, styles.gateShadow, { left: -L.laneW * 0.25, top: gantryTop + gantryH * 0.75, width: gantryW, height: gantryH * 0.5 }]}
-      />
-      {[0, 1, 2].map((lane) => (
-        <GateLane
-          key={lane}
-          part="ground"
-          index={index}
-          lane={lane}
-          layout={L}
-          h={h}
-          signSize={signSize}
-          signTop={gantryTop + (gantryH - signSize) / 2}
-          obstacles={obstacles}
-          elapsed={elapsed}
+        {/* Shadow of the gantry on the asphalt */}
+        <View
+          style={[
+            styles.abs,
+            styles.gateShadow,
+            { left: -L.laneW * 0.25, top: gantryTop + gantryH * 0.75, width: gantryW, height: gantryH * 0.5 },
+          ]}
         />
-      ))}
+        {[0, 1, 2].map((lane) => (
+          <GateLane key={lane} part="ground" lane={lane} layout={L} h={h} signSize={signSize} signTop={signTop} game={game} />
+        ))}
       </>
     );
   }
   return (
     <>
-      <View style={[styles.abs, { left: -L.laneW * 0.25, top: gantryTop }]} pointerEvents="none">
+      <View style={[styles.abs, { left: -L.laneW * 0.25, top: gantryTop }]} pointerEvents="none" renderToHardwareTextureAndroid>
         <GantryArt width={gantryW} height={gantryH} />
       </View>
       {[0, 1, 2].map((lane) => (
-        <GateLane
-          key={lane}
-          part="sign"
-          index={index}
-          lane={lane}
-          layout={L}
-          h={h}
-          signSize={signSize}
-          signTop={gantryTop + (gantryH - signSize) / 2}
-          obstacles={obstacles}
-          elapsed={elapsed}
-        />
+        <GateLane key={lane} part="sign" lane={lane} layout={L} h={h} signSize={signSize} signTop={signTop} game={game} />
       ))}
       {/* Red/blue police strobes on the posts */}
       {[
@@ -164,7 +287,7 @@ function Gate({
       ].map((s) => (
         <Animated.View
           key={s.color}
-          style={[styles.abs, { left: s.x - strobe / 2, top: gantryTop + gantryH / 2 - strobe / 2, width: strobe, height: strobe }, s.style]}
+          style={[styles.abs, { left: s.x - strobe / 2, top: gantryTop + gantryH / 2 - strobe / 2 }, s.style]}
         >
           <Glow width={strobe} height={strobe} color={s.color} intensity={1} />
         </Animated.View>
@@ -173,209 +296,101 @@ function Gate({
   );
 }
 
+const HIDDEN = { opacity: 0, transform: [{ translateX: -9999 }, { translateY: -9999 }, { rotate: '0deg' }] };
+
 /** Overhead part of the gate in pool slot `index`, rendered after the cars. */
-export function GateOverhead({
+export const GateOverhead = memo(function GateOverhead({
   index,
   layout,
-  obstacles,
-  elapsed,
+  game,
 }: {
   index: number;
   layout: GameLayout;
-  obstacles: SharedValue<ObstacleSlot[]>;
-  elapsed: SharedValue<number>;
+  game: Game;
 }) {
+  const { obstacles } = game;
   const { w, h } = obstacleSize('gate', layout);
   const style = useAnimatedStyle(() => {
     const o = obstacles.value[index];
-    if (!o || !o.active) return { opacity: 0, transform: [{ translateX: -9999 }, { translateY: -9999 }] };
-    return { opacity: 1, transform: [{ translateX: layout.roadLeft }, { translateY: o.y }] };
+    if (!o || !o.active) return HIDDEN;
+    return { opacity: 1, transform: [{ translateX: layout.roadLeft }, { translateY: o.y }, { rotate: '0deg' }] };
   });
   return (
     <Animated.View style={[styles.slot, { width: w, height: h }, style]} pointerEvents="none">
-      <Gate index={index} layout={layout} h={h} obstacles={obstacles} elapsed={elapsed} layer="overhead" />
+      <Gate layout={layout} h={h} game={game} layer="overhead" />
     </Animated.View>
   );
-}
+});
 
 interface ObstacleProps {
   index: number;
   kind: ObstacleKind;
   layout: GameLayout;
-  obstacles: SharedValue<ObstacleSlot[]>;
-  elapsed: SharedValue<number>;
+  game: Game;
 }
 
 /** Renders one pooled obstacle slot; its position is driven from the UI thread. */
-export function Obstacle({ index, kind, layout, obstacles, elapsed }: ObstacleProps) {
+export const Obstacle = memo(function Obstacle({ index, kind, layout, game }: ObstacleProps) {
+  const { obstacles, elapsed } = game;
   const { w, h } = obstacleSize(kind, layout);
+  const bobs = kind === 'nitro' || kind === 'shield' || kind === 'bonus' || kind === 'cookie';
+  const isCar = kind === 'car';
+  const isGate = kind === 'gate';
 
   const style = useAnimatedStyle(() => {
     const o = obstacles.value[index];
-    if (!o || !o.active) {
-      return { opacity: 0, transform: [{ translateX: -9999 }, { translateY: -9999 }] };
-    }
-    const x = layout.roadLeft + (o.laneF + 0.5) * layout.laneW - w / 2;
-    // Traffic leans into its lane change.
-    const steer = (o.lane - o.laneF) * 14;
-    return { opacity: 1, transform: [{ translateX: x }, { translateY: o.y }, { rotate: `${steer}deg` }] };
+    if (!o || !o.active) return HIDDEN;
+    const x = isGate ? layout.roadLeft : layout.roadLeft + (o.laneF + 0.5) * layout.laneW - w / 2;
+    // Traffic leans into its lane change; power-ups bob so they read as collectable.
+    const steer = isCar ? (o.lane - o.laneF) * 14 : 0;
+    const bob = bobs ? Math.sin(elapsed.value * 4 + index) * w * 0.08 : 0;
+    return { opacity: 1, transform: [{ translateX: x }, { translateY: o.y + bob }, { rotate: `${steer}deg` }] };
   });
 
-  // Amber turn signals before and during a traffic lane change.
-  const blinkLeft = useAnimatedStyle(() => {
-    const o = obstacles.value[index];
-    const on = !!o && o.signalDir < 0 && (elapsed.value * 3) % 1 < 0.5;
-    return { opacity: on ? 1 : 0 };
-  });
-  const blinkRight = useAnimatedStyle(() => {
-    const o = obstacles.value[index];
-    const on = !!o && o.signalDir > 0 && (elapsed.value * 3) % 1 < 0.5;
-    return { opacity: on ? 1 : 0 };
-  });
-
-  // Coins spin around their vertical axis.
-  const spinStyle = useAnimatedStyle(() => {
-    const c = Math.cos(elapsed.value * 5 + index * 0.6);
-    return { transform: [{ scaleX: Math.max(0.12, Math.abs(c)) }] };
-  });
-
-  // The secret cookie slowly turns and its halo breathes.
-  const cookieStyle = useAnimatedStyle(() => ({
-    transform: [
-      { translateY: Math.sin(elapsed.value * 3) * w * 0.06 },
-      { rotate: `${elapsed.value * 40}deg` },
-      { scale: 1 + Math.sin(elapsed.value * 6) * 0.05 },
-    ],
-  }));
-  const haloStyle = useAnimatedStyle(() => ({
-    opacity: 0.6 + 0.4 * Math.sin(elapsed.value * 4),
-    transform: [{ scale: 1 + 0.15 * Math.sin(elapsed.value * 4) }],
-  }));
-
-  // Power-ups bob and pulse so they read as collectable, not as hazards.
-  const bobStyle = useAnimatedStyle(() => {
-    const t = elapsed.value * 4 + index;
-    return { transform: [{ translateY: Math.sin(t) * w * 0.08 }, { scale: 1 + Math.sin(t * 1.5) * 0.06 }] };
-  });
-
-  // Barrier warning lamps blink, each barrier slightly out of phase.
-  const lampStyle = useAnimatedStyle(() => {
-    const t = (elapsed.value * 1.6 + index * 0.37) % 1;
-    return { opacity: t < 0.5 ? 1 : 0.15 };
-  });
-
-  const lampStyleAlt = useAnimatedStyle(() => {
-    const t = (elapsed.value * 1.6 + index * 0.37 + 0.5) % 1;
-    return { opacity: t < 0.5 ? 1 : 0.15 };
-  });
-
-  const traffic = TRAFFIC[carOrdinal(index) % TRAFFIC.length];
+  let body: React.ReactNode = null;
+  switch (kind) {
+    case 'car':
+      body = <CarBody index={index} game={game} w={w} h={h} />;
+      break;
+    case 'gate':
+      body = <Gate layout={layout} h={h} game={game} layer="ground" />;
+      break;
+    case 'barrier':
+      body = <BarrierBody index={index} game={game} w={w} h={h} />;
+      break;
+    case 'works':
+      body = <WorksBody index={index} game={game} w={w} h={h} />;
+      break;
+    case 'cone':
+      body = (
+        <View renderToHardwareTextureAndroid>
+          <ConeArt size={w} />
+        </View>
+      );
+      break;
+    case 'oil':
+      body = (
+        <View renderToHardwareTextureAndroid>
+          <OilSlickArt width={w} height={h} />
+        </View>
+      );
+      break;
+    case 'coin':
+      body = <CoinBody w={w} />;
+      break;
+    case 'cookie':
+      body = <CookieBody game={game} w={w} />;
+      break;
+    default:
+      if (isPickup(kind)) body = <PickupBody kind={kind as 'nitro' | 'shield' | 'bonus'} w={w} />;
+  }
 
   return (
     <Animated.View style={[styles.slot, { width: w, height: h }, style]} pointerEvents="none">
-      {kind === 'car' && (
-        <>
-          <View style={[styles.abs, { left: -w * 0.1, top: -h * 0.03 }]}>
-            <SoftShadow width={w} height={h} />
-          </View>
-          <View style={{ position: 'absolute', left: -w * 0.35, top: h * 0.8, width: w * 1.7, height: h * 0.55 }}>
-            <Glow width={w * 1.7} height={h * 0.55} color="#ff2020" intensity={0.5} />
-          </View>
-          <View style={{ position: 'absolute', left: -w * 0.15, top: -h * 0.5, width: w * 1.3, height: h * 0.65 }}>
-            <Glow width={w * 1.3} height={h * 0.65} color="#fff3c4" intensity={0.2} />
-          </View>
-          <TrafficCarArt width={w} height={h} color={traffic.color} variant={traffic.variant} />
-          {[0.08, 0.92].map((fy) =>
-            [
-              { fx: 0.08, style: blinkLeft },
-              { fx: 0.92, style: blinkRight },
-            ].map(({ fx, style: blink }) => {
-              const size = w * 0.55;
-              return (
-                <Animated.View
-                  key={`${fx}-${fy}`}
-                  style={[styles.abs, { left: fx * w - size / 2, top: fy * h - size / 2, width: size, height: size }, blink]}
-                >
-                  <Glow width={size} height={size} color="#ffb020" intensity={1} />
-                </Animated.View>
-              );
-            }),
-          )}
-        </>
-      )}
-      {kind === 'gate' && (
-        <Gate index={index} layout={layout} h={h} obstacles={obstacles} elapsed={elapsed} layer="ground" />
-      )}
-      {kind === 'cookie' && (
-        <>
-          <Animated.View style={[styles.abs, { left: -w * 0.9, top: -w * 0.9 }, haloStyle]}>
-            <Glow width={w * 2.8} height={w * 2.8} color="#fbbf24" intensity={0.85} />
-          </Animated.View>
-          <Animated.View style={cookieStyle}>
-            <CookieArt size={w} />
-          </Animated.View>
-        </>
-      )}
-      {kind === 'coin' && (
-        <>
-          <View style={[styles.abs, { left: -w * 0.5, top: -w * 0.5 }]}>
-            <Glow width={w * 2} height={w * 2} color="#facc15" intensity={0.45} />
-          </View>
-          <Animated.View style={spinStyle}>
-            <CoinArt size={w} />
-          </Animated.View>
-        </>
-      )}
-      {(kind === 'nitro' || kind === 'shield' || kind === 'bonus') && (
-        <Animated.View style={bobStyle}>
-          <View style={[styles.abs, { left: -w * 0.6, top: -w * 0.6 }]}>
-            <Glow width={w * 2.2} height={w * 2.2} color={PICKUP_COLORS[kind].main} intensity={0.7} />
-          </View>
-          <PickupArt kind={kind} size={w} />
-        </Animated.View>
-      )}
-      {kind === 'cone' && <ConeArt size={w} />}
-      {kind === 'oil' && <OilSlickArt width={w} height={h} />}
-      {kind === 'works' && (
-        <>
-          <RoadworksArt width={w} height={h} />
-          {WORKS_LAMPS.map((l, i) => {
-            const size = w * 0.42;
-            return (
-              <Animated.View
-                key={i}
-                style={[
-                  styles.abs,
-                  { left: (l.x / 100) * w - size / 2, top: (l.y / 190) * h - size / 2, width: size, height: size },
-                  i % 2 === 0 ? lampStyle : lampStyleAlt,
-                ]}
-              >
-                <Glow width={size} height={size} color="#fbbf24" intensity={0.9} />
-              </Animated.View>
-            );
-          })}
-        </>
-      )}
-      {kind === 'barrier' && (
-        <>
-          <BarrierArt width={w} height={h} />
-          {[13 / 105, 92 / 105].map((fx) => (
-            <Animated.View
-              key={fx}
-              style={[
-                styles.abs,
-                { left: fx * w - h * 0.9, top: (5 / 30) * h - h * 0.9, width: h * 1.8, height: h * 1.8 },
-                lampStyle,
-              ]}
-            >
-              <Glow width={h * 1.8} height={h * 1.8} color="#fbbf24" intensity={0.9} />
-            </Animated.View>
-          ))}
-        </>
-      )}
+      {body}
     </Animated.View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   slot: { position: 'absolute', left: 0, top: 0 },

@@ -336,6 +336,66 @@ function CookieLivery({ glaze, glazeHi }: { glaze: string; glazeHi: string }) {
   );
 }
 
+/** Garland bulbs of the festive skin (viewBox units); PlayerCar lights them up in turns. */
+export const XMAS_BULBS: { x: number; y: number; color: string }[] = [
+  { x: 15, y: 66, color: '#ef4444' },
+  { x: 13, y: 82, color: '#facc15' },
+  { x: 15, y: 98, color: '#22c55e' },
+  { x: 12, y: 114, color: '#38bdf8' },
+  { x: 14, y: 130, color: '#ef4444' },
+  { x: 85, y: 66, color: '#22c55e' },
+  { x: 87, y: 82, color: '#38bdf8' },
+  { x: 85, y: 98, color: '#ef4444' },
+  { x: 88, y: 114, color: '#facc15' },
+  { x: 86, y: 130, color: '#22c55e' },
+];
+
+/** Festive livery: gift ribbon, snow on the roof, garlands with bulbs along the sides. */
+function XmasLivery() {
+  return (
+    <G>
+      {/* Gold gift ribbon along and across the car */}
+      <Rect x={46} y={0} width={8} height={176} fill="#facc15" />
+      <Rect x={47.5} y={0} width={1.5} height={176} fill="#fef9c3" opacity={0.7} />
+      <Rect x={0} y={120} width={100} height={7} fill="#facc15" />
+      {/* Snow cap on the roof */}
+      <Path
+        d="M27 82 C38 76 62 76 73 82 L73 94 C70 98 67 92 64 96 C61 100 58 93 54 97 C50 101 47 94 43 98 C39 101 36 94 33 98 C30 101 28 96 27 94 Z"
+        fill="#f8fafc"
+      />
+      <Path d="M31 82 C42 78 58 78 69 82" stroke="#e0f2fe" strokeWidth={1.4} fill="none" strokeLinecap="round" />
+      {/* Garlands (pine green, scalloped) */}
+      <G stroke="#166534" strokeWidth={3} fill="none" strokeLinecap="round">
+        <Path d="M15 60 Q10 66 15 72 Q10 78 13 84 Q9 92 15 98 Q9 106 12 114 Q9 122 14 130 Q10 134 14 138" />
+        <Path d="M85 60 Q90 66 85 72 Q90 78 87 84 Q91 92 85 98 Q91 106 88 114 Q91 122 86 130 Q90 134 86 138" />
+      </G>
+      <G stroke="#22c55e" strokeWidth={1} fill="none" strokeLinecap="round" opacity={0.8}>
+        <Path d="M15 60 Q10 66 15 72 Q10 78 13 84 Q9 92 15 98 Q9 106 12 114 Q9 122 14 130" />
+        <Path d="M85 60 Q90 66 85 72 Q90 78 87 84 Q91 92 85 98 Q91 106 88 114 Q91 122 86 130" />
+      </G>
+      {XMAS_BULBS.map((b, i) => (
+        <Circle key={i} cx={b.x} cy={b.y} r={2.4} fill={b.color} stroke="#14532d" strokeWidth={0.6} />
+      ))}
+    </G>
+  );
+}
+
+/** Bow on the hood (replaces the scoop) with a little holly. */
+function XmasBow() {
+  return (
+    <G>
+      <Path d="M50 32 C42 22 34 24 36 31 C37 36 44 35 50 32 Z" fill="#facc15" stroke="#a16207" strokeWidth={0.8} />
+      <Path d="M50 32 C58 22 66 24 64 31 C63 36 56 35 50 32 Z" fill="#facc15" stroke="#a16207" strokeWidth={0.8} />
+      <Path d="M48 33 L43 44 L47 42 L49 46 Z" fill="#eab308" />
+      <Path d="M52 33 L57 44 L53 42 L51 46 Z" fill="#eab308" />
+      <Circle cx={50} cy={32} r={3.2} fill="#fde047" stroke="#a16207" strokeWidth={0.8} />
+      <Path d="M30 16 C27 12 23 14 24 18 C21 19 22 23 26 22 C27 25 31 23 30 20 Z" fill="#15803d" />
+      <Circle cx={30} cy={19} r={1.6} fill="#dc2626" />
+      <Circle cx={32} cy={21} r={1.3} fill="#dc2626" />
+    </G>
+  );
+}
+
 /** Golden cookie badge that replaces the hood scoop. */
 function CookieEmblem({ id }: { id: string }) {
   return (
@@ -364,6 +424,7 @@ export const SportsCarArt = memo(function SportsCarArt({
   const stripe = skin.stripe;
   const wing = skin.accent;
   const cookie = skin.pattern === 'cookie';
+  const xmas = skin.pattern === 'xmas';
   const glaze = `${ids.body}cg`;
   const glazeHi = '#a0683f';
   const emblem = `${ids.body}ce`;
@@ -396,6 +457,7 @@ export const SportsCarArt = memo(function SportsCarArt({
         <Path d="M28 80 C40 77 60 77 72 80 L72 110 C60 112 40 112 28 110 Z" fill={shade(color, -0.12)} />
         <Stripes skin={skin} />
         {cookie && <CookieLivery glaze={glaze} glazeHi={glazeHi} />}
+        {xmas && <XmasLivery />}
         {/* Hood bulge highlight */}
         <Ellipse cx={50} cy={30} rx={20} ry={16} fill={`url(#${ids.sheen})`} />
         <Ellipse cx={50} cy={94} rx={18} ry={14} fill={`url(#${ids.sheen})`} />
@@ -414,6 +476,8 @@ export const SportsCarArt = memo(function SportsCarArt({
       {/* Hood scoop */}
       {cookie ? (
         <CookieEmblem id={emblem} />
+      ) : xmas ? (
+        <XmasBow />
       ) : (
         <>
           <Path d="M42 26 L58 26 L56.5 41 L43.5 41 Z" fill={skin.stripeStyle === 'single' ? shade(stripe, -0.4) : dark} />

@@ -1,8 +1,12 @@
+import { memo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 
 import { BASE_SPEED, MAX_SPEED, PX_PER_METER } from '../game/constants';
+import { useStore, type Store } from '../game/store';
 import type { HudState } from '../game/types';
+
+const WEATHER_CHIP = [null, { label: 'DESZCZ', color: '#7dd3fc' }, { label: 'ŚNIEG', color: '#e0f2fe' }] as const;
 
 const MIN_KMH = (BASE_SPEED / PX_PER_METER) * 3.6;
 const MAX_KMH = (MAX_SPEED / PX_PER_METER) * 3.6;
@@ -86,7 +90,10 @@ function Chip({
 }
 
 /** Distance, speedometer, chase heat, level and active power-ups. */
-export function Hud({ hud }: { hud: HudState }) {
+/** Subscribes to the HUD store itself: the 10 Hz updates re-render only the HUD. */
+export const Hud = memo(function Hud({ store }: { store: Store<HudState> }) {
+  const hud = useStore(store);
+  const weatherChip = WEATHER_CHIP[hud.weather] ?? null;
   const speedFrac = (hud.kmh - MIN_KMH) / (MAX_KMH - MIN_KMH);
   const heat = Math.min(1, Math.max(0, hud.pressure));
   const litSegments = Math.ceil(heat * HEAT_SEGMENTS - 0.05);
@@ -130,6 +137,7 @@ export function Hud({ hud }: { hud: HudState }) {
             <Chip label="SKOK" color="#22d3ee" dim={!hud.jumpReady} fill={hud.jumpCharge} />
             {hud.shield && <Chip label="TARCZA" color="#38bdf8" />}
             {hud.nitro > 0 && <Chip label="NITRO" color="#fb923c" fill={hud.nitro} />}
+            {weatherChip && <Chip label={weatherChip.label} color={weatherChip.color} />}
           </View>
         </View>
 
@@ -144,7 +152,7 @@ export function Hud({ hud }: { hud: HudState }) {
 
     </>
   );
-}
+});
 
 const styles = StyleSheet.create({
   top: {

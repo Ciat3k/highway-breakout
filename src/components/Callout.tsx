@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { memo, useEffect } from 'react';
 import { StyleSheet, Text, useWindowDimensions } from 'react-native';
 import Animated, {
   Easing,
@@ -10,6 +10,8 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
+import { useStore, type Store } from '../game/store';
+
 export interface CalloutData {
   /** Changes for every new callout, so a repeat of the same text animates again. */
   id: number;
@@ -20,8 +22,12 @@ export interface CalloutData {
   big?: boolean;
 }
 
-/** Short banner in the middle of the road: pops in, holds, fades out. */
-export function Callout({ data, top }: { data: CalloutData | null; top: number }) {
+/**
+ * Short banner in the middle of the road: pops in, holds, fades out.
+ * Reads its own store, so a new message re-renders only this banner.
+ */
+export const Callout = memo(function Callout({ store, top }: { store: Store<CalloutData | null>; top: number }) {
+  const data = useStore(store);
   const { width } = useWindowDimensions();
   const show = useSharedValue(0);
   const pop = useSharedValue(0);
@@ -29,12 +35,12 @@ export function Callout({ data, top }: { data: CalloutData | null; top: number }
   useEffect(() => {
     if (!data) return;
     const hold = data.big ? 1300 : 800;
-    pop.value = 0;
-    pop.value = withSpring(1, { damping: 9, stiffness: 260 });
-    show.value = withSequence(
+    pop.set(0);
+    pop.set(withSpring(1, { damping: 9, stiffness: 260 }));
+    show.set(withSequence(
       withTiming(1, { duration: 90 }),
       withDelay(hold, withTiming(0, { duration: 320, easing: Easing.in(Easing.quad) })),
-    );
+    ));
   }, [data, pop, show]);
 
   const style = useAnimatedStyle(() => ({
@@ -62,7 +68,7 @@ export function Callout({ data, top }: { data: CalloutData | null; top: number }
       ) : null}
     </Animated.View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   wrap: { position: 'absolute', left: 16, right: 16, alignItems: 'center' },

@@ -25,7 +25,39 @@ const DASH_LENGTH = 48;
 interface RoadProps {
   layout: GameLayout;
   roadOffset: SharedValue<number>;
+  /** Christmas mode: snowy verges and strings of lights along the guard rails. */
+  festive?: boolean;
 }
+
+const XMAS_COLORS = ['#ef4444', '#facc15', '#22c55e', '#38bdf8'];
+
+/** Winter overlay for one scenery tile: snow drifts on the verges, fairy lights on both rails. */
+const WinterTile = memo(function WinterTile({ layout }: { layout: GameLayout }) {
+  const { roadLeft, roadWidth, width } = layout;
+  const rand = mulberry32(99);
+  const drifts = Array.from({ length: 8 }, (_, i) => {
+    const left = i % 2 === 0;
+    const w = 30 + rand() * 50;
+    const x = left ? rand() * Math.max(10, roadLeft - 30 - w) : roadLeft + roadWidth + 20 + rand() * Math.max(10, width - roadLeft - roadWidth - 30 - w);
+    return { x, y: (i / 8) * TILE + rand() * 30, w, h: 10 + rand() * 12 };
+  });
+  const bulbs = Array.from({ length: 8 }, (_, i) => i);
+  return (
+    <View style={{ height: TILE, width }}>
+      {drifts.map((d, i) => (
+        <View key={i} style={[styles.drift, { left: d.x, top: d.y, width: d.w, height: d.h, borderRadius: d.h / 2 }]} />
+      ))}
+      {[roadLeft - 12, roadLeft + roadWidth + 8].map((x, side) =>
+        bulbs.map((i) => (
+          <View
+            key={`${side}-${i}`}
+            style={[styles.bulb, { left: x, top: (i + 0.5) * (TILE / bulbs.length), backgroundColor: XMAS_COLORS[(i + side) % 4] }]}
+          />
+        )),
+      )}
+    </View>
+  );
+});
 
 function mulberry32(seed: number) {
   let a = seed;
@@ -211,7 +243,7 @@ const Asphalt = memo(function Asphalt({ layout }: { layout: GameLayout }) {
 });
 
 /** Scrolling night highway: trees, lamps, guard rails and lane markings. */
-export function Road({ layout, roadOffset }: RoadProps) {
+export const Road = memo(function Road({ layout, roadOffset, festive = false }: RoadProps) {
   const { height, roadLeft, roadWidth, laneW } = layout;
 
   const dashStyle = useAnimatedStyle(() => ({
@@ -227,6 +259,13 @@ export function Road({ layout, roadOffset }: RoadProps) {
   return (
     <View style={[StyleSheet.absoluteFill, styles.ground]} pointerEvents="none">
       <Asphalt layout={layout} />
+      {festive && (
+        // Packed snow along both edges of the asphalt.
+        <>
+          <View style={[styles.snowEdge, { left: roadLeft, height }]} />
+          <View style={[styles.snowEdge, { left: roadLeft + roadWidth - 14, height }]} />
+        </>
+      )}
 
       {/* Solid edge lines */}
       <View style={[styles.edge, { left: roadLeft + 8, height }]} />
@@ -256,15 +295,25 @@ export function Road({ layout, roadOffset }: RoadProps) {
 
       <Animated.View style={[styles.column, { left: 0, height: TILE * (tileCount + 1) }, sceneryStyle]}>
         {Array.from({ length: tileCount + 1 }, (_, i) => (
-          <SceneryTile key={i} layout={layout} />
+          <View key={i}>
+            <SceneryTile layout={layout} />
+            {festive && (
+              <View style={StyleSheet.absoluteFill}>
+                <WinterTile layout={layout} />
+              </View>
+            )}
+          </View>
         ))}
       </Animated.View>
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   ground: { backgroundColor: '#0c1a12', overflow: 'hidden' },
+  snowEdge: { position: 'absolute', top: 0, width: 14, backgroundColor: 'rgba(241,245,249,0.35)' },
+  drift: { position: 'absolute', backgroundColor: 'rgba(241,245,249,0.85)' },
+  bulb: { position: 'absolute', width: 5, height: 5, borderRadius: 3, borderWidth: 0.5, borderColor: 'rgba(255,255,255,0.8)' },
   column: { position: 'absolute', top: 0 },
   edge: { position: 'absolute', top: 0, width: 3, backgroundColor: 'rgba(241,245,249,0.8)' },
   rail: {
