@@ -181,8 +181,11 @@ export function useGameEngine(layout: GameLayout) {
           const candidate = (freeLane + 1 + l) % LANE_COUNT;
           if (candidate === freeLane) continue;
           const kind = pickKind();
+          // Start the search at a random slot so every traffic variant gets used.
           let slot = -1;
-          for (let i = 0; i < arr.length; i++) {
+          const offset = Math.floor(Math.random() * arr.length);
+          for (let k = 0; k < arr.length; k++) {
+            const i = (offset + k) % arr.length;
             if (!arr[i].active && arr[i].kind === kind) {
               slot = i;
               break;

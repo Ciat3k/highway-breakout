@@ -1,7 +1,7 @@
 import { StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 
-import { Glow } from '../art/Glow';
+import { Glow, SoftShadow } from '../art/Glow';
 import { HeadlightBeams } from '../art/HeadlightBeams';
 import { SportsCarArt } from '../art/Vehicles';
 import { JUMP_DURATION } from '../game/constants';
@@ -51,7 +51,7 @@ export function PlayerCar({ game, layout: L }: PlayerCarProps) {
     const jumpPhase = jumpT.value > 0 ? 1 - jumpT.value / JUMP_DURATION : 0;
     const lift = Math.sin(jumpPhase * Math.PI);
     return {
-      opacity: 0.5 - lift * 0.25,
+      opacity: 1 - lift * 0.45,
       transform: [{ translateX: 4 + lift * 10 }, { translateY: 6 + lift * 14 }, { scale: 1 - lift * 0.12 }],
     };
   });
@@ -72,8 +72,10 @@ export function PlayerCar({ game, layout: L }: PlayerCarProps) {
           <ExhaustPuff key={i} index={i} game={game} size={puff} left={L.carW * 0.3 - puff / 2} top={L.carH - puff * 0.2} travel={L.carH * 0.5} />
         ))}
         <Animated.View
-          style={[styles.shadow, { width: L.carW, height: L.carH, borderRadius: L.carW * 0.3 }, shadowStyle]}
-        />
+          style={[styles.shadow, { left: -L.carW * 0.15, top: -L.carH * 0.07 }, shadowStyle]}
+        >
+          <SoftShadow width={L.carW} height={L.carH} />
+        </Animated.View>
       </Animated.View>
 
       <Animated.View pointerEvents="none" style={[styles.abs, { width: L.carW, height: L.carH }, carStyle]}>
@@ -112,6 +114,6 @@ function ExhaustPuff({ index, game, size, left, top, travel }: PuffProps) {
 
 const styles = StyleSheet.create({
   abs: { position: 'absolute', left: 0, top: 0 },
-  shadow: { position: 'absolute', left: 0, top: 0, backgroundColor: '#000' },
+  shadow: { position: 'absolute' },
   puff: { position: 'absolute', backgroundColor: '#cbd5e1' },
 });

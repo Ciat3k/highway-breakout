@@ -1,28 +1,37 @@
 import { StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 
-import { Glow } from '../art/Glow';
+import { Glow, SoftShadow } from '../art/Glow';
 import { BarrierArt, ConeArt, TrafficCarArt, type TrafficVariant } from '../art/Vehicles';
-import { obstacleSize } from '../game/constants';
+import { OBSTACLE_POOL_KINDS, obstacleSize } from '../game/constants';
 import type { GameLayout, ObstacleKind, ObstacleSlot } from '../game/types';
 
 const TRAFFIC: { color: string; variant: TrafficVariant }[] = [
   { color: '#2563eb', variant: 'sedan' },
-  { color: '#16a34a', variant: 'suv' },
+  { color: '#16a34a', variant: 'hatch' },
+  { color: '#475569', variant: 'suv' },
+  { color: '#b45309', variant: 'pickup' },
+  { color: '#facc15', variant: 'taxi' },
   { color: '#0f766e', variant: 'van' },
-  { color: '#ca8a04', variant: 'sedan' },
-  { color: '#7c3aed', variant: 'suv' },
 ];
+
+/** Index of this slot among the pool's car slots, so each car slot gets its own model. */
+function carOrdinal(index: number): number {
+  let n = 0;
+  for (let i = 0; i < index; i++) if (OBSTACLE_POOL_KINDS[i] === 'car') n++;
+  return n;
+}
 
 interface ObstacleProps {
   index: number;
   kind: ObstacleKind;
   layout: GameLayout;
   obstacles: SharedValue<ObstacleSlot[]>;
+  elapsed: SharedValue<number>;
 }
 
 /** Renders one pooled obstacle slot; its position is driven from the UI thread. */
-export function Obstacle({ index, kind, layout, obstacles }: ObstacleProps) {
+export function Obstacle({ index, kind, layout, obstacles, elapsed }: ObstacleProps) {
   const { w, h } = obstacleSize(kind, layout);
 
   const style = useAnimatedStyle(() => {
@@ -34,24 +43,26 @@ export function Obstacle({ index, kind, layout, obstacles }: ObstacleProps) {
     return { opacity: 1, transform: [{ translateX: x }, { translateY: o.y }] };
   });
 
-  const traffic = TRAFFIC[index % TRAFFIC.length];
+  // Barrier warning lamps blink, each barrier slightly out of phase.
+  const lampStyle = useAnimatedStyle(() => {
+    const t = (elapsed.value * 1.6 + index * 0.37) % 1;
+    return { opacity: t < 0.5 ? 1 : 0.15 };
+  });
+
+  const traffic = TRAFFIC[carOrdinal(index) % TRAFFIC.length];
 
   return (
     <Animated.View style={[styles.slot, { width: w, height: h }, style]} pointerEvents="none">
-      {/* Drop shadow */}
-      <View
-        style={[
-          styles.shadow,
-          { left: w * 0.08, top: h * 0.06, width: w, height: h, borderRadius: Math.min(w, h) * 0.25 },
-        ]}
-      />
       {kind === 'car' && (
         <>
-          <View style={{ position: 'absolute', left: -w * 0.35, top: h * 0.78, width: w * 1.7, height: h * 0.55 }}>
-            <Glow width={w * 1.7} height={h * 0.55} color="#ff2020" intensity={0.45} />
+          <View style={[styles.abs, { left: -w * 0.1, top: -h * 0.03 }]}>
+            <SoftShadow width={w} height={h} />
           </View>
-          <View style={{ position: 'absolute', left: -w * 0.15, top: -h * 0.55, width: w * 1.3, height: h * 0.7 }}>
-            <Glow width={w * 1.3} height={h * 0.7} color="#fff3c4" intensity={0.22} />
+          <View style={{ position: 'absolute', left: -w * 0.35, top: h * 0.8, width: w * 1.7, height: h * 0.55 }}>
+            <Glow width={w * 1.7} height={h * 0.55} color="#ff2020" intensity={0.5} />
+          </View>
+          <View style={{ position: 'absolute', left: -w * 0.15, top: -h * 0.5, width: w * 1.3, height: h * 0.65 }}>
+            <Glow width={w * 1.3} height={h * 0.65} color="#fff3c4" intensity={0.2} />
           </View>
           <TrafficCarArt width={w} height={h} color={traffic.color} variant={traffic.variant} />
         </>
@@ -59,10 +70,19 @@ export function Obstacle({ index, kind, layout, obstacles }: ObstacleProps) {
       {kind === 'cone' && <ConeArt size={w} />}
       {kind === 'barrier' && (
         <>
-          <View style={{ position: 'absolute', left: -w * 0.1, top: -h * 1.2, width: w * 1.2, height: h * 3.4 }}>
-            <Glow width={w * 1.2} height={h * 3.4} color="#f59e0b" intensity={0.18} />
-          </View>
           <BarrierArt width={w} height={h} />
+          {[13 / 105, 92 / 105].map((fx) => (
+            <Animated.View
+              key={fx}
+              style={[
+                styles.abs,
+                { left: fx * w - h * 0.9, top: (5 / 30) * h - h * 0.9, width: h * 1.8, height: h * 1.8 },
+                lampStyle,
+              ]}
+            >
+              <Glow width={h * 1.8} height={h * 1.8} color="#fbbf24" intensity={0.9} />
+            </Animated.View>
+          ))}
         </>
       )}
     </Animated.View>
@@ -71,5 +91,5 @@ export function Obstacle({ index, kind, layout, obstacles }: ObstacleProps) {
 
 const styles = StyleSheet.create({
   slot: { position: 'absolute', left: 0, top: 0 },
-  shadow: { position: 'absolute', backgroundColor: 'rgba(0,0,0,0.35)' },
+  abs: { position: 'absolute' },
 });

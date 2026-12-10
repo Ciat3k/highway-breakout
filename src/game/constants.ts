@@ -33,10 +33,8 @@ export const HUD_INTERVAL_SEC = 0.1;
 const POOL_KINDS: ObstacleKind[] = [
   'cone', 'cone', 'cone', 'cone',
   'barrier', 'barrier', 'barrier', 'barrier',
-  'car', 'car', 'car', 'car',
+  'car', 'car', 'car', 'car', 'car', 'car',
 ];
-
-export const TRAFFIC_COLORS = ['#3b82f6', '#22c55e', '#eab308', '#a855f7'];
 
 export function createObstaclePool(): ObstacleSlot[] {
   return POOL_KINDS.map((kind) => ({ kind, active: false, lane: 0, y: -1000 }));

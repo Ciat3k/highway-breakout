@@ -79,7 +79,14 @@ export function GameScreen() {
           <Animated.View style={[styles.world, shakeStyle]}>
             <Road layout={layout} roadOffset={shared.roadOffset} />
             {OBSTACLE_POOL_KINDS.map((kind, i) => (
-              <Obstacle key={i} index={i} kind={kind} layout={layout} obstacles={shared.obstacles} />
+              <Obstacle
+                key={i}
+                index={i}
+                kind={kind}
+                layout={layout}
+                obstacles={shared.obstacles}
+                elapsed={shared.elapsed}
+              />
             ))}
             <PoliceCar game={shared} layout={layout} />
             <PlayerCar game={shared} layout={layout} />

@@ -1,7 +1,7 @@
 import { StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 
-import { Glow } from '../art/Glow';
+import { Glow, SoftShadow } from '../art/Glow';
 import { HeadlightBeams } from '../art/HeadlightBeams';
 import { PoliceCarArt } from '../art/Vehicles';
 import type { GameLayout } from '../game/types';
@@ -57,14 +57,16 @@ export function PoliceCar({ game, layout: L }: PoliceCarProps) {
       >
         <Glow width={glowW} height={glowH} color="#2f6bff" intensity={0.55} />
       </Animated.View>
-      <View style={[styles.shadow, { width: L.carW, height: L.carH, borderRadius: L.carW * 0.25 }]} />
+      <View style={[styles.shadow, { left: -L.carW * 0.1, top: -L.carH * 0.03 }]}>
+        <SoftShadow width={L.carW} height={L.carH} />
+      </View>
       <PoliceCarArt width={L.carW} height={L.carH} />
       {/* Bright light-bar flashes on top of the art */}
       <Animated.View
-        style={[styles.flash, { left: L.carW * 0.2, top: L.carH * 0.47, width: L.carW * 0.28, height: L.carH * 0.05, backgroundColor: '#ffd1d8', shadowColor: '#ff1f3d' }, redStyle]}
+        style={[styles.flash, { left: L.carW * 0.175, top: L.carH * 0.497, width: L.carW * 0.315, height: L.carH * 0.051, backgroundColor: '#ff6b7d', shadowColor: '#ff1f3d' }, redStyle]}
       />
       <Animated.View
-        style={[styles.flash, { left: L.carW * 0.52, top: L.carH * 0.47, width: L.carW * 0.28, height: L.carH * 0.05, backgroundColor: '#d6e4ff', shadowColor: '#2f6bff' }, blueStyle]}
+        style={[styles.flash, { left: L.carW * 0.51, top: L.carH * 0.497, width: L.carW * 0.315, height: L.carH * 0.051, backgroundColor: '#7aa2ff', shadowColor: '#2f6bff' }, blueStyle]}
       />
     </Animated.View>
   );
@@ -72,6 +74,6 @@ export function PoliceCar({ game, layout: L }: PoliceCarProps) {
 
 const styles = StyleSheet.create({
   abs: { position: 'absolute', left: 0, top: 0 },
-  shadow: { position: 'absolute', left: 5, top: 7, backgroundColor: 'rgba(0,0,0,0.45)' },
+  shadow: { position: 'absolute' },
   flash: { position: 'absolute', borderRadius: 3, shadowOpacity: 1, shadowRadius: 8, elevation: 0 },
 });

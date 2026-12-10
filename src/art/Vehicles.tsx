@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, type ReactNode } from 'react';
 import Svg, {
   Circle,
   ClipPath,
@@ -16,7 +16,11 @@ import Svg, {
 
 import { shade, useSvgId } from './svgId';
 
-/** All vehicles share a 100 x 176 top-down canvas, nose pointing up. */
+/**
+ * All vehicles share a 100 x 176 top-down canvas with the nose pointing up.
+ * Light comes from above / slightly top-left (street lamps), so upper surfaces
+ * get a soft sheen and the lower edges darken.
+ */
 const VB = '0 0 100 176';
 
 interface SizeProps {
@@ -24,141 +28,326 @@ interface SizeProps {
   height: number;
 }
 
-function Tires() {
+// ---------------------------------------------------------------------------
+// Shared building blocks
+
+/** Gradient ids for one vehicle instance. */
+function useCarIds(prefix: string) {
+  const id = useSvgId(prefix);
+  return {
+    body: `${id}b`,
+    light: `${id}l`,
+    glass: `${id}g`,
+    glassSide: `${id}s`,
+    clip: `${id}c`,
+    tail: `${id}t`,
+    head: `${id}h`,
+    sheen: `${id}r`,
+    chrome: `${id}m`,
+  };
+}
+
+type CarIds = ReturnType<typeof useCarIds>;
+
+function CarDefs({ ids, color, body }: { ids: CarIds; color: string; body: string }) {
   return (
-    <G fill="#0b0b0f">
-      <Rect x={3} y={28} width={11} height={30} rx={4} />
-      <Rect x={86} y={28} width={11} height={30} rx={4} />
-      <Rect x={3} y={122} width={11} height={30} rx={4} />
-      <Rect x={86} y={122} width={11} height={30} rx={4} />
+    <Defs>
+      {/* Cylindrical shading across the body */}
+      <LinearGradient id={ids.body} x1="0" y1="0" x2="1" y2="0">
+        <Stop offset="0" stopColor={shade(color, -0.62)} />
+        <Stop offset="0.1" stopColor={shade(color, -0.3)} />
+        <Stop offset="0.3" stopColor={shade(color, 0.05)} />
+        <Stop offset="0.45" stopColor={shade(color, 0.22)} />
+        <Stop offset="0.6" stopColor={shade(color, 0.08)} />
+        <Stop offset="0.88" stopColor={shade(color, -0.28)} />
+        <Stop offset="1" stopColor={shade(color, -0.62)} />
+      </LinearGradient>
+      {/* Overhead light: brighter towards the front, darker at the rear */}
+      <LinearGradient id={ids.light} x1="0" y1="0" x2="0" y2="1">
+        <Stop offset="0" stopColor="#ffffff" stopOpacity={0.16} />
+        <Stop offset="0.35" stopColor="#ffffff" stopOpacity={0} />
+        <Stop offset="0.75" stopColor="#000000" stopOpacity={0.05} />
+        <Stop offset="1" stopColor="#000000" stopOpacity={0.3} />
+      </LinearGradient>
+      <LinearGradient id={ids.glass} x1="0" y1="0" x2="0.35" y2="1">
+        <Stop offset="0" stopColor="#8aa4c4" />
+        <Stop offset="0.35" stopColor="#2a3a52" />
+        <Stop offset="1" stopColor="#070b14" />
+      </LinearGradient>
+      <LinearGradient id={ids.glassSide} x1="0" y1="0" x2="0" y2="1">
+        <Stop offset="0" stopColor="#3b4c66" />
+        <Stop offset="1" stopColor="#0a0f1a" />
+      </LinearGradient>
+      <RadialGradient id={ids.sheen} cx="42%" cy="40%" r="60%">
+        <Stop offset="0" stopColor="#ffffff" stopOpacity={0.32} />
+        <Stop offset="1" stopColor="#ffffff" stopOpacity={0} />
+      </RadialGradient>
+      <LinearGradient id={ids.tail} x1="0" y1="0" x2="0" y2="1">
+        <Stop offset="0" stopColor="#ff8a8a" />
+        <Stop offset="0.5" stopColor="#ff1f1f" />
+        <Stop offset="1" stopColor="#8b0000" />
+      </LinearGradient>
+      <LinearGradient id={ids.head} x1="0" y1="0" x2="0" y2="1">
+        <Stop offset="0" stopColor="#ffffff" />
+        <Stop offset="1" stopColor="#cfe3ff" />
+      </LinearGradient>
+      <LinearGradient id={ids.chrome} x1="0" y1="0" x2="1" y2="1">
+        <Stop offset="0" stopColor="#f1f5f9" />
+        <Stop offset="0.5" stopColor="#94a3b8" />
+        <Stop offset="1" stopColor="#e2e8f0" />
+      </LinearGradient>
+      <ClipPath id={ids.clip}>
+        <Path d={body} />
+      </ClipPath>
+    </Defs>
+  );
+}
+
+/** Body fill, lighting overlay and a crisp rim highlight. */
+function Body({ ids, d, children }: { ids: CarIds; d: string; children?: ReactNode }) {
+  return (
+    <>
+      <Path d={d} fill={`url(#${ids.body})`} />
+      <G clipPath={`url(#${ids.clip})`}>
+        {children}
+        <Rect x={0} y={0} width={100} height={176} fill={`url(#${ids.light})`} />
+      </G>
+      <Path d={d} fill="none" stroke="#ffffff" strokeOpacity={0.22} strokeWidth={0.9} />
+      <Path d={d} fill="none" stroke="#000000" strokeOpacity={0.35} strokeWidth={0.6} />
+    </>
+  );
+}
+
+function Wheel({ x, y, w = 10, h = 28 }: { x: number; y: number; w?: number; h?: number }) {
+  return (
+    <G>
+      <Rect x={x} y={y} width={w} height={h} rx={3.5} fill="#0a0a0d" />
+      <G stroke="#1c1c22" strokeWidth={0.8}>
+        {Array.from({ length: 4 }, (_, i) => {
+          const ty = y + 4 + (i * (h - 8)) / 3;
+          return <Path key={i} d={`M${x + 1.5} ${ty} L${x + w - 1.5} ${ty}`} />;
+        })}
+      </G>
     </G>
   );
 }
 
-function BodyGradient({ id, color }: { id: string; color: string }) {
+function Wheels({ front = 26, rear = 122, inset = 6, w = 9, h = 28 }) {
   return (
-    <LinearGradient id={id} x1="0" y1="0" x2="1" y2="0">
-      <Stop offset="0" stopColor={shade(color, -0.55)} />
-      <Stop offset="0.16" stopColor={shade(color, -0.1)} />
-      <Stop offset="0.5" stopColor={shade(color, 0.28)} />
-      <Stop offset="0.84" stopColor={shade(color, -0.1)} />
-      <Stop offset="1" stopColor={shade(color, -0.55)} />
-    </LinearGradient>
+    <>
+      <Wheel x={inset} y={front} w={w} h={h} />
+      <Wheel x={100 - inset - w} y={front} w={w} h={h} />
+      <Wheel x={inset} y={rear} w={w} h={h} />
+      <Wheel x={100 - inset - w} y={rear} w={w} h={h} />
+    </>
   );
 }
 
-function GlassGradient({ id }: { id: string }) {
+function Mirror({ x, y, color, flip = false }: { x: number; y: number; color: string; flip?: boolean }) {
+  const s = flip ? -1 : 1;
+  const d = `M${x} ${y} l${-7 * s} -1 q${-2 * s} 2 0 5 l${7 * s} 0 z`;
   return (
-    <LinearGradient id={id} x1="0" y1="0" x2="0" y2="1">
-      <Stop offset="0" stopColor="#7c93b3" />
-      <Stop offset="0.45" stopColor="#1e293b" />
-      <Stop offset="1" stopColor="#0b1120" />
-    </LinearGradient>
+    <G>
+      <Path d={d} fill={shade(color, -0.25)} stroke="#000" strokeOpacity={0.4} strokeWidth={0.5} />
+      <Path d={`M${x - 6 * s} ${y + 0.6} l${4 * s} 0 l0 2.4 l${-4 * s} 0 z`} fill="#94a3b8" opacity={0.7} />
+    </G>
+  );
+}
+
+/** Diagonal reflections that sell the glass. */
+function GlassStreaks({ x1, y1, x2, y2 }: { x1: number; y1: number; x2: number; y2: number }) {
+  const w = x2 - x1;
+  const h = y2 - y1;
+  return (
+    <G fill="#ffffff">
+      <Polygon
+        points={`${x1 + w * 0.15},${y1 + 1} ${x1 + w * 0.32},${y1} ${x1 + w * 0.2},${y2} ${x1 + w * 0.05},${y2}`}
+        opacity={0.14}
+      />
+      <Polygon
+        points={`${x1 + w * 0.38},${y1} ${x1 + w * 0.44},${y1} ${x1 + w * 0.34},${y2} ${x1 + w * 0.29},${y2}`}
+        opacity={0.1}
+      />
+      <Rect x={x1 + w * 0.1} y={y1 + h * 0.08} width={w * 0.8} height={0.8} opacity={0.18} />
+    </G>
+  );
+}
+
+function Headlight({ ids, d, led }: { ids: CarIds; d: string; led: string }) {
+  return (
+    <G>
+      <Path d={d} fill="#1e2533" stroke="#000" strokeOpacity={0.5} strokeWidth={0.5} />
+      <Path d={led} stroke={`url(#${ids.head})`} strokeWidth={2} strokeLinecap="round" fill="none" />
+      <Path d={led} stroke="#e0f2fe" strokeOpacity={0.35} strokeWidth={4.5} strokeLinecap="round" fill="none" />
+    </G>
   );
 }
 
 // ---------------------------------------------------------------------------
-// Player: low sports car with racing stripes and a spoiler.
+// Player: wide-hipped sports coupe with stripes, hood scoop and a rear wing.
 
-export const SportsCarArt = memo(function SportsCarArt({ width, height, color = '#e11d48' }: SizeProps & { color?: string }) {
-  const id = useSvgId('sport');
+export const SportsCarArt = memo(function SportsCarArt({
+  width,
+  height,
+  color = '#e11d48',
+}: SizeProps & { color?: string }) {
+  const ids = useCarIds('sport');
   const body =
-    'M50 4 C70 4 84 10 87 26 L90 58 C93 80 93 110 91 140 C90 160 82 172 66 173 L34 173 C18 172 10 160 9 140 C7 110 7 80 10 58 L13 26 C16 10 30 4 50 4 Z';
+    'M50 3 C64 3 76 6 80 14 L84 30 C86 36 86 44 85 50 C84 60 82 66 82 72 C82 84 88 96 90 108 L91 150 C91 164 84 172 70 173 L30 173 C16 172 9 164 9 150 L10 108 C12 96 18 84 18 72 C18 66 16 60 15 50 C14 44 14 36 16 30 L20 14 C24 6 36 3 50 3 Z';
+  const dark = shade(color, -0.55);
+  const stripe = '#f8fafc';
+
   return (
     <Svg width={width} height={height} viewBox={VB} preserveAspectRatio="none">
-      <Defs>
-        <BodyGradient id={`${id}b`} color={color} />
-        <GlassGradient id={`${id}g`} />
-        <ClipPath id={`${id}c`}>
-          <Path d={body} />
-        </ClipPath>
-      </Defs>
-      <Tires />
-      <Ellipse cx={8} cy={66} rx={6} ry={3.5} fill={shade(color, -0.4)} />
-      <Ellipse cx={92} cy={66} rx={6} ry={3.5} fill={shade(color, -0.4)} />
-      <Path d={body} fill={`url(#${id}b)`} />
-      <G clipPath={`url(#${id}c)`}>
-        {/* Racing stripes */}
-        <G fill="#f8fafc" opacity={0.9}>
-          <Rect x={40} y={0} width={7} height={60} />
-          <Rect x={53} y={0} width={7} height={60} />
-          <Rect x={40} y={86} width={7} height={31} />
-          <Rect x={53} y={86} width={7} height={31} />
-          <Rect x={40} y={136} width={7} height={40} />
-          <Rect x={53} y={136} width={7} height={40} />
+      <CarDefs ids={ids} color={color} body={body} />
+      <Wheels front={24} rear={118} inset={6} w={10} h={30} />
+      <Mirror x={17} y={60} color={color} />
+      <Mirror x={83} y={60} color={color} flip />
+
+      <Body ids={ids} d={body}>
+        {/* Roof panel, then stripes over the whole length */}
+        <Path d="M28 80 C40 77 60 77 72 80 L72 110 C60 112 40 112 28 110 Z" fill={shade(color, -0.12)} />
+        <G>
+          <Rect x={39.5} y={0} width={7} height={176} fill={stripe} />
+          <Rect x={53.5} y={0} width={7} height={176} fill={stripe} />
+          <Rect x={38.3} y={0} width={0.8} height={176} fill={stripe} opacity={0.7} />
+          <Rect x={60.9} y={0} width={0.8} height={176} fill={stripe} opacity={0.7} />
         </G>
-        {/* Hood gloss */}
-        <Ellipse cx={50} cy={30} rx={26} ry={12} fill="#fff" opacity={0.14} />
+        {/* Hood bulge highlight */}
+        <Ellipse cx={50} cy={30} rx={20} ry={16} fill={`url(#${ids.sheen})`} />
+        <Ellipse cx={50} cy={94} rx={18} ry={14} fill={`url(#${ids.sheen})`} />
+        {/* Rear fender intakes */}
+        <Path d="M12 96 L18 92 L19 108 L12 110 Z" fill="#0b0d12" />
+        <Path d="M88 96 L82 92 L81 108 L88 110 Z" fill="#0b0d12" />
+        {/* Front fender vents */}
+        <G stroke="#0b0d12" strokeWidth={1.4} strokeLinecap="round">
+          <Path d="M16 54 L20 52 M16 58 L20 56 M16 62 L20 60" />
+          <Path d="M84 54 L80 52 M84 58 L80 56 M84 62 L80 60" />
+        </G>
+      </Body>
+
+      {/* Front splitter */}
+      <Path d="M21 11 C34 5 66 5 79 11 L80 14 C70 10 30 10 20 14 Z" fill="#0b0d12" />
+      {/* Hood scoop */}
+      <Path d="M42 26 L58 26 L56.5 41 L43.5 41 Z" fill={dark} />
+      <G stroke="#000" strokeOpacity={0.55} strokeWidth={1}>
+        <Path d="M44 30 L56 30 M44 33.5 L56 33.5 M44.5 37 L55.5 37" />
       </G>
-      {/* Hood vents */}
-      <Path d="M30 44 L38 42 M62 42 L70 44" stroke="#0b0b0f" strokeWidth={2.5} strokeLinecap="round" />
-      {/* Glass */}
-      <Path d="M22 62 C35 55 65 55 78 62 L73 86 C60 83 40 83 27 86 Z" fill={`url(#${id}g)`} />
-      <Path d="M30 63 L44 59" stroke="#fff" strokeWidth={2} strokeLinecap="round" opacity={0.45} />
-      <Path d="M27 86 C40 83 60 83 73 86 L73 116 C60 118 40 118 27 116 Z" fill={shade(color, -0.2)} />
-      <G fill="#f8fafc" opacity={0.9}>
-        <Rect x={40} y={85} width={7} height={32} />
-        <Rect x={53} y={85} width={7} height={32} />
+      {/* Panel seams */}
+      <Path d="M17 52 C35 48 65 48 83 52" stroke="#000" strokeOpacity={0.35} strokeWidth={0.7} fill="none" />
+      <Path d="M20 132 C38 129 62 129 80 132" stroke="#000" strokeOpacity={0.35} strokeWidth={0.7} fill="none" />
+
+      <Headlight ids={ids} d="M19 17 L35 10.5 L37.5 16.5 L22 24.5 Z" led="M22.5 20 L34.5 14" />
+      <Headlight ids={ids} d="M81 17 L65 10.5 L62.5 16.5 L78 24.5 Z" led="M77.5 20 L65.5 14" />
+
+      {/* Greenhouse */}
+      <Path d="M23 57 C37 51 63 51 77 57 L72.5 80 C60 77 40 77 27.5 80 Z" fill={`url(#${ids.glass})`} />
+      <GlassStreaks x1={27} y1={53} x2={73} y2={79} />
+      <Path d="M23 61 L27.5 80 L27.5 110 L24.5 122 L21.5 118 L20.5 65 Z" fill={`url(#${ids.glassSide})`} />
+      <Path d="M77 61 L72.5 80 L72.5 110 L75.5 122 L78.5 118 L79.5 65 Z" fill={`url(#${ids.glassSide})`} />
+      <Rect x={45} y={82} width={10} height={7} rx={2} fill={dark} />
+      <Path d="M27.5 110 C40 112.5 60 112.5 72.5 110 L75.5 126 C60 130 40 130 24.5 126 Z" fill={`url(#${ids.glass})`} />
+      <G stroke="#ef4444" strokeOpacity={0.25} strokeWidth={0.5}>
+        <Path d="M30 116 L70 116 M29 120 L71 120 M28 124 L72 124" />
       </G>
-      <Path d="M27 116 C40 118 60 118 73 116 L77 134 C60 139 40 139 23 134 Z" fill={`url(#${id}g)`} />
-      <Rect x={18} y={68} width={5} height={58} rx={2.5} fill="#0f172a" />
-      <Rect x={77} y={68} width={5} height={58} rx={2.5} fill="#0f172a" />
-      {/* Lights */}
-      <Path d="M16 18 L32 11 L35 17 L19 25 Z" fill="#fffbe6" />
-      <Path d="M84 18 L68 11 L65 17 L81 25 Z" fill="#fffbe6" />
-      <Path d="M14 158 L34 165 L34 170 L17 166 Z" fill="#ff2d2d" />
-      <Path d="M86 158 L66 165 L66 170 L83 166 Z" fill="#ff2d2d" />
-      {/* Spoiler */}
-      <Rect x={8} y={146} width={84} height={9} rx={3} fill={shade(color, -0.6)} />
-      <Rect x={10} y={147} width={80} height={2.5} rx={1} fill="#fff" opacity={0.25} />
+
+      {/* Engine-cover vents */}
+      <G fill="#0b0d12">
+        <Rect x={30} y={134} width={8} height={1.6} rx={0.8} />
+        <Rect x={30} y={137.5} width={8} height={1.6} rx={0.8} />
+        <Rect x={62} y={134} width={8} height={1.6} rx={0.8} />
+        <Rect x={62} y={137.5} width={8} height={1.6} rx={0.8} />
+      </G>
+
+      {/* Rear wing */}
+      <Rect x={7} y={140} width={5} height={18} rx={1.5} fill="#111318" />
+      <Rect x={88} y={140} width={5} height={18} rx={1.5} fill="#111318" />
+      <Path d="M8 145 L92 145 L91 154 L9 154 Z" fill="#14161c" />
+      <Path d="M9 145.6 L91 145.6" stroke="#ffffff" strokeOpacity={0.3} strokeWidth={1} />
+      <Rect x={39.5} y={145} width={7} height={9} fill={stripe} opacity={0.85} />
+      <Rect x={53.5} y={145} width={7} height={9} fill={stripe} opacity={0.85} />
+
+      {/* Light bar + diffuser + exhausts */}
+      <Path d="M15 164 L85 164 L83 169 L17 169 Z" fill={`url(#${ids.tail})`} />
+      <Path d="M18 166.3 L82 166.3" stroke="#ffd0d0" strokeWidth={0.9} />
+      <Path d="M24 170 L76 170 L74 175 L26 175 Z" fill="#0b0d12" />
+      <Ellipse cx={42} cy={172} rx={3} ry={1.8} fill={`url(#${ids.chrome})`} />
+      <Ellipse cx={58} cy={172} rx={3} ry={1.8} fill={`url(#${ids.chrome})`} />
+      <Ellipse cx={42} cy={172} rx={1.8} ry={1} fill="#111" />
+      <Ellipse cx={58} cy={172} rx={1.8} ry={1} fill="#111" />
     </Svg>
   );
 });
 
 // ---------------------------------------------------------------------------
-// Police cruiser: black-and-white sedan with a roof light bar.
+// Police interceptor: black-and-white livery, push bar, LED light bar, roof number.
 
 export const PoliceCarArt = memo(function PoliceCarArt({ width, height }: SizeProps) {
-  const id = useSvgId('pol');
+  const ids = useCarIds('pol');
   const body =
-    'M18 8 Q50 2 82 8 Q90 12 90 30 L91 150 Q91 170 76 172 L24 172 Q9 170 9 150 L10 30 Q10 12 18 8 Z';
+    'M20 7 C34 3 66 3 80 7 C88 10 90 17 90 27 L91 60 C92 90 92 120 91 150 C91 164 86 172 74 173 L26 173 C14 172 9 164 9 150 C8 120 8 90 9 60 L10 27 C10 17 12 10 20 7 Z';
+  const white = '#eef2f7';
+
   return (
     <Svg width={width} height={height} viewBox={VB} preserveAspectRatio="none">
-      <Defs>
-        <BodyGradient id={`${id}b`} color="#e2e8f0" />
-        <GlassGradient id={`${id}g`} />
-        <ClipPath id={`${id}c`}>
-          <Path d={body} />
-        </ClipPath>
-      </Defs>
-      <Tires />
-      <Ellipse cx={7} cy={56} rx={5} ry={3} fill="#111827" />
-      <Ellipse cx={93} cy={56} rx={5} ry={3} fill="#111827" />
-      <Path d={body} fill={`url(#${id}b)`} />
-      <G clipPath={`url(#${id}c)`}>
-        <Rect x={0} y={0} width={100} height={36} fill="#0f172a" />
-        <Rect x={0} y={140} width={100} height={40} fill="#0f172a" />
-        <Rect x={8} y={44} width={5} height={90} fill="#1d4ed8" />
-        <Rect x={87} y={44} width={5} height={90} fill="#1d4ed8" />
-        <Ellipse cx={50} cy={20} rx={24} ry={8} fill="#fff" opacity={0.12} />
+      <CarDefs ids={ids} color={white} body={body} />
+      <Wheels front={26} rear={122} inset={6} w={9} h={28} />
+      <Mirror x={14} y={58} color="#1f2937" />
+      <Mirror x={86} y={58} color="#1f2937" flip />
+
+      <Body ids={ids} d={body}>
+        {/* Black hood and trunk with a sheen */}
+        <Rect x={0} y={0} width={100} height={47} fill="#0f141c" />
+        <Rect x={0} y={137} width={100} height={40} fill="#0f141c" />
+        <Ellipse cx={50} cy={24} rx={26} ry={14} fill={`url(#${ids.sheen})`} />
+        {/* Blue door stripes */}
+        <Rect x={8} y={52} width={6} height={80} fill="#1d4ed8" />
+        <Rect x={86} y={52} width={6} height={80} fill="#1d4ed8" />
+        <Rect x={14} y={52} width={1.5} height={80} fill="#facc15" />
+        <Rect x={84.5} y={52} width={1.5} height={80} fill="#facc15" />
+      </Body>
+
+      {/* Push bar */}
+      <Rect x={22} y={0.5} width={56} height={5} rx={2} fill="#1f2937" />
+      <G stroke="#374151" strokeWidth={1.4}>
+        <Path d="M30 1 L30 6 M40 1 L40 6 M50 1 L50 6 M60 1 L60 6 M70 1 L70 6" />
       </G>
-      {/* Push bar + headlights */}
-      <Rect x={22} y={2} width={56} height={4} rx={2} fill="#1f2937" />
-      <Rect x={16} y={12} width={16} height={6} rx={2} fill="#fffbe6" />
-      <Rect x={68} y={12} width={16} height={6} rx={2} fill="#fffbe6" />
-      <Path d="M20 50 Q50 44 80 50 L76 72 Q50 69 24 72 Z" fill={`url(#${id}g)`} />
-      <Path d="M28 51 L42 48" stroke="#fff" strokeWidth={2} strokeLinecap="round" opacity={0.4} />
-      <Rect x={24} y={72} width={52} height={40} fill="#f1f5f9" />
-      {/* Light bar */}
-      <Rect x={18} y={82} width={64} height={12} rx={4} fill="#1f2937" />
-      <Rect x={20} y={84} width={28} height={8} rx={3} fill="#ef4444" />
-      <Rect x={52} y={84} width={28} height={8} rx={3} fill="#3b82f6" />
-      <SvgText x={50} y={107} fontSize={9} fontWeight="bold" fill="#1e3a8a" textAnchor="middle">
+      <Rect x={33} y={1.5} width={5} height={2.5} rx={1} fill="#ef4444" />
+      <Rect x={62} y={1.5} width={5} height={2.5} rx={1} fill="#3b82f6" />
+
+      <Headlight ids={ids} d="M15 11 L32 9 L32 17 L15 18 Z" led="M17.5 14 L29.5 12.5" />
+      <Headlight ids={ids} d="M85 11 L68 9 L68 17 L85 18 Z" led="M82.5 14 L70.5 12.5" />
+      <SvgText x={50} y={32} fontSize={8.5} fontWeight="bold" fill="#f8fafc" textAnchor="middle" letterSpacing={1}>
         POLICJA
       </SvgText>
-      <Path d="M24 112 Q50 115 76 112 L79 128 Q50 132 21 128 Z" fill={`url(#${id}g)`} />
-      <Rect x={14} y={162} width={18} height={6} rx={2} fill="#ff2d2d" />
-      <Rect x={68} y={162} width={18} height={6} rx={2} fill="#ff2d2d" />
+      <Path d="M14 46 C35 43 65 43 86 46" stroke="#000" strokeOpacity={0.5} strokeWidth={0.7} fill="none" />
+
+      {/* Glass */}
+      <Path d="M20 50 C36 45 64 45 80 50 L76 72 C60 69 40 69 24 72 Z" fill={`url(#${ids.glass})`} />
+      <GlassStreaks x1={24} y1={47} x2={76} y2={71} />
+      <Circle cx={21} cy={56} r={2.2} fill={`url(#${ids.chrome})`} />
+      <Path d="M20 54 L24 72 L24 112 L21 126 L18 122 L17 58 Z" fill={`url(#${ids.glassSide})`} />
+      <Path d="M80 54 L76 72 L76 112 L79 126 L82 122 L83 58 Z" fill={`url(#${ids.glassSide})`} />
+      <Rect x={24} y={72} width={52} height={40} fill={white} />
+      <Ellipse cx={50} cy={92} rx={22} ry={16} fill={`url(#${ids.sheen})`} />
+
+      {/* LED light bar */}
+      <Rect x={15} y={85} width={70} height={14} rx={4} fill="#111827" />
+      {[0, 1, 2, 3].map((i) => (
+        <Rect key={`r${i}`} x={17.5 + i * 8} y={87.5} width={6.5} height={9} rx={1.5} fill="#b91c1c" />
+      ))}
+      {[0, 1, 2, 3].map((i) => (
+        <Rect key={`b${i}`} x={51 + i * 8} y={87.5} width={6.5} height={9} rx={1.5} fill="#1d4ed8" />
+      ))}
+      <Rect x={16} y={86} width={68} height={2.5} rx={1.2} fill="#ffffff" opacity={0.28} />
+      <SvgText x={50} y={109} fontSize={10} fontWeight="bold" fill="#1e3a8a" textAnchor="middle">
+        07
+      </SvgText>
+
+      <Path d="M24 112 C40 115 60 115 76 112 L79 128 C60 132 40 132 21 128 Z" fill={`url(#${ids.glass})`} />
+      <Path d="M70 142 L76 160" stroke="#9ca3af" strokeWidth={0.8} />
+      <Path d="M16 164 L36 166 L36 170 L18 169 Z" fill={`url(#${ids.tail})`} />
+      <Path d="M84 164 L64 166 L64 170 L82 169 Z" fill={`url(#${ids.tail})`} />
     </Svg>
   );
 });
@@ -166,69 +355,218 @@ export const PoliceCarArt = memo(function PoliceCarArt({ width, height }: SizePr
 // ---------------------------------------------------------------------------
 // Civilian traffic.
 
-export type TrafficVariant = 'sedan' | 'suv' | 'van';
+export type TrafficVariant = 'sedan' | 'hatch' | 'suv' | 'pickup' | 'taxi' | 'van';
 
-export const TrafficCarArt = memo(function TrafficCarArt({
-  width,
-  height,
-  color,
-  variant,
-}: SizeProps & { color: string; variant: TrafficVariant }) {
-  const id = useSvgId('car');
+interface TrafficProps extends SizeProps {
+  color: string;
+  variant: TrafficVariant;
+}
 
-  if (variant === 'van') {
-    return (
-      <Svg width={width} height={height} viewBox={VB} preserveAspectRatio="none">
-        <Defs>
-          <BodyGradient id={`${id}b`} color={color} />
-          <BodyGradient id={`${id}x`} color="#e5e7eb" />
-          <GlassGradient id={`${id}g`} />
-        </Defs>
-        <Tires />
-        <Path d="M16 6 Q50 0 84 6 Q90 10 90 24 L90 52 L10 52 L10 24 Q10 10 16 6 Z" fill={`url(#${id}b)`} />
-        <Path d="M18 26 Q50 20 82 26 L80 44 L20 44 Z" fill={`url(#${id}g)`} />
-        <Rect x={16} y={10} width={14} height={6} rx={2} fill="#fffbe6" />
-        <Rect x={70} y={10} width={14} height={6} rx={2} fill="#fffbe6" />
-        <Rect x={8} y={56} width={84} height={116} rx={6} fill={`url(#${id}x)`} />
-        <G stroke="#9ca3af" strokeWidth={1.5}>
-          <Path d="M8 86 L92 86 M8 116 L92 116 M8 146 L92 146" />
-        </G>
-        <Rect x={10} y={164} width={16} height={6} rx={2} fill="#ff2d2d" />
-        <Rect x={74} y={164} width={16} height={6} rx={2} fill="#ff2d2d" />
-      </Svg>
-    );
-  }
+const SEDAN_BODY =
+  'M22 7 C34 3 66 3 78 7 C86 10 89 17 89 28 L90 60 C91 90 91 120 90 148 C90 164 85 172 74 173 L26 173 C15 172 10 164 10 148 C9 120 9 90 10 60 L11 28 C11 17 14 10 22 7 Z';
+const HATCH_BODY =
+  'M24 14 C35 10 65 10 76 14 C85 17 88 24 88 34 L89 64 C90 90 90 120 89 146 C89 158 85 164 74 165 L26 165 C15 164 11 158 11 146 C10 120 10 90 11 64 L12 34 C12 24 15 17 24 14 Z';
+const SUV_BODY =
+  'M16 8 C30 4 70 4 84 8 C90 10 92 16 92 26 L92 156 C92 168 88 173 78 173 L22 173 C12 173 8 168 8 156 L8 26 C8 16 10 10 16 8 Z';
 
-  const body =
-    variant === 'suv'
-      ? 'M14 8 Q50 2 86 8 Q92 12 92 28 L92 156 Q92 172 78 172 L22 172 Q8 172 8 156 L8 28 Q8 12 14 8 Z'
-      : 'M20 8 Q50 2 80 8 Q89 12 89 32 L90 148 Q90 170 74 172 L26 172 Q10 170 10 148 L11 32 Q11 12 20 8 Z';
-
+function Taillights({ ids, y = 164 }: { ids: CarIds; y?: number }) {
   return (
-    <Svg width={width} height={height} viewBox={VB} preserveAspectRatio="none">
-      <Defs>
-        <BodyGradient id={`${id}b`} color={color} />
-        <GlassGradient id={`${id}g`} />
-      </Defs>
-      <Tires />
-      <Path d={body} fill={`url(#${id}b)`} />
-      <Ellipse cx={50} cy={24} rx={24} ry={9} fill="#fff" opacity={0.13} />
-      <Path d="M20 52 Q50 46 80 52 L76 74 Q50 71 24 74 Z" fill={`url(#${id}g)`} />
-      <Path d="M28 53 L42 50" stroke="#fff" strokeWidth={2} strokeLinecap="round" opacity={0.4} />
-      <Rect x={24} y={74} width={52} height={variant === 'suv' ? 60 : 44} fill={shade(color, -0.18)} />
-      {variant === 'suv' && (
-        <G stroke="#1f2937" strokeWidth={3} strokeLinecap="round">
-          <Path d="M30 80 L30 128 M70 80 L70 128" />
+    <>
+      <Path d={`M15 ${y} L33 ${y + 2} L33 ${y + 6} L17 ${y + 5} Z`} fill={`url(#${ids.tail})`} />
+      <Path d={`M85 ${y} L67 ${y + 2} L67 ${y + 6} L83 ${y + 5} Z`} fill={`url(#${ids.tail})`} />
+    </>
+  );
+}
+
+function Sedan({ ids, color, variant }: { ids: CarIds; color: string; variant: 'sedan' | 'taxi' }) {
+  return (
+    <>
+      <Wheels />
+      <Mirror x={14} y={58} color={color} />
+      <Mirror x={86} y={58} color={color} flip />
+      <Body ids={ids} d={SEDAN_BODY}>
+        <Ellipse cx={50} cy={26} rx={26} ry={16} fill={`url(#${ids.sheen})`} />
+        <Rect x={24} y={73} width={52} height={41} fill={shade(color, -0.1)} />
+        <Ellipse cx={50} cy={92} rx={22} ry={16} fill={`url(#${ids.sheen})`} />
+        {variant === 'taxi' && (
+          <G>
+            {Array.from({ length: 10 }, (_, i) => (
+              <Rect key={i} x={9} y={56 + i * 7} width={4} height={3.5} fill={i % 2 ? '#111' : '#f8fafc'} />
+            ))}
+            {Array.from({ length: 10 }, (_, i) => (
+              <Rect key={`r${i}`} x={87} y={56 + i * 7} width={4} height={3.5} fill={i % 2 ? '#111' : '#f8fafc'} />
+            ))}
+          </G>
+        )}
+      </Body>
+      <Path d="M44 9 L56 9 L55 13 L45 13 Z" fill="#111827" />
+      <Headlight ids={ids} d="M15 12 L32 9 L33 16 L15 18 Z" led="M18 14.5 L30 12.5" />
+      <Headlight ids={ids} d="M85 12 L68 9 L67 16 L85 18 Z" led="M82 14.5 L70 12.5" />
+      <Path d="M15 46 C35 43 65 43 85 46" stroke="#000" strokeOpacity={0.35} strokeWidth={0.7} fill="none" />
+      <Path d="M21 51 C36 46 64 46 79 51 L75.5 73 C60 70 40 70 24.5 73 Z" fill={`url(#${ids.glass})`} />
+      <GlassStreaks x1={25} y1={48} x2={75} y2={72} />
+      <Path d="M20.5 55 L24.5 73 L24.5 114 L21.5 127 L18.5 123 L17.5 59 Z" fill={`url(#${ids.glassSide})`} />
+      <Path d="M79.5 55 L75.5 73 L75.5 114 L78.5 127 L81.5 123 L82.5 59 Z" fill={`url(#${ids.glassSide})`} />
+      <Path d="M24.5 114 C40 117 60 117 75.5 114 L78.5 130 C60 134 40 134 21.5 130 Z" fill={`url(#${ids.glass})`} />
+      <Path d="M14 140 C35 137 65 137 86 140" stroke="#000" strokeOpacity={0.35} strokeWidth={0.7} fill="none" />
+      {variant === 'taxi' && (
+        <G>
+          <Rect x={33} y={86} width={34} height={12} rx={3} fill="#111827" />
+          <Rect x={34.5} y={87.5} width={31} height={9} rx={2} fill="#fef9c3" />
+          <SvgText x={50} y={95} fontSize={7.5} fontWeight="bold" fill="#111827" textAnchor="middle">
+            TAXI
+          </SvgText>
         </G>
       )}
-      <Path
-        d={variant === 'suv' ? 'M24 134 L76 134 L78 150 L22 150 Z' : 'M24 118 Q50 121 76 118 L79 134 Q50 138 21 134 Z'}
-        fill={`url(#${id}g)`}
-      />
-      <Rect x={16} y={12} width={15} height={6} rx={2} fill="#fffbe6" />
-      <Rect x={69} y={12} width={15} height={6} rx={2} fill="#fffbe6" />
-      <Rect x={13} y={162} width={18} height={6} rx={2} fill="#ff2d2d" />
-      <Rect x={69} y={162} width={18} height={6} rx={2} fill="#ff2d2d" />
+      <Taillights ids={ids} />
+    </>
+  );
+}
+
+function Hatch({ ids, color }: { ids: CarIds; color: string }) {
+  return (
+    <>
+      <Wheels front={30} rear={118} />
+      <Mirror x={15} y={62} color={color} />
+      <Mirror x={85} y={62} color={color} flip />
+      <Body ids={ids} d={HATCH_BODY}>
+        <Ellipse cx={50} cy={32} rx={26} ry={14} fill={`url(#${ids.sheen})`} />
+        <Rect x={25} y={76} width={50} height={52} fill={shade(color, -0.1)} />
+        <Ellipse cx={50} cy={98} rx={22} ry={18} fill={`url(#${ids.sheen})`} />
+      </Body>
+      <Headlight ids={ids} d="M16 19 L32 16 L33 23 L16 25 Z" led="M19 21.5 L30 19.5" />
+      <Headlight ids={ids} d="M84 19 L68 16 L67 23 L84 25 Z" led="M81 21.5 L70 19.5" />
+      <Path d="M21 54 C36 49 64 49 79 54 L75 76 C60 73 40 73 25 76 Z" fill={`url(#${ids.glass})`} />
+      <GlassStreaks x1={25} y1={51} x2={75} y2={75} />
+      <Path d="M20.5 58 L25 76 L25 128 L21 140 L18.5 136 L17.5 62 Z" fill={`url(#${ids.glassSide})`} />
+      <Path d="M79.5 58 L75 76 L75 128 L79 140 L81.5 136 L82.5 62 Z" fill={`url(#${ids.glassSide})`} />
+      {/* Roof spoiler + steep rear glass */}
+      <Rect x={24} y={126} width={52} height={5} rx={2} fill={shade(color, -0.45)} />
+      <Path d="M24 131 L76 131 L79 150 L21 150 Z" fill={`url(#${ids.glass})`} />
+      <Taillights ids={ids} y={152} />
+    </>
+  );
+}
+
+function Suv({ ids, color }: { ids: CarIds; color: string }) {
+  return (
+    <>
+      <Wheels inset={4} w={10} h={30} />
+      <Mirror x={10} y={56} color={color} />
+      <Mirror x={90} y={56} color={color} flip />
+      <Body ids={ids} d={SUV_BODY}>
+        <Ellipse cx={50} cy={24} rx={28} ry={14} fill={`url(#${ids.sheen})`} />
+        <Rect x={20} y={70} width={60} height={72} fill={shade(color, -0.12)} />
+      </Body>
+      {/* Grille */}
+      <Rect x={34} y={6} width={32} height={7} rx={2} fill="#111827" />
+      <G stroke="#4b5563" strokeWidth={0.8}>
+        <Path d="M36 9.5 L64 9.5" />
+      </G>
+      <Headlight ids={ids} d="M12 11 L30 9 L30 17 L12 18 Z" led="M14.5 14 L27.5 12.5" />
+      <Headlight ids={ids} d="M88 11 L70 9 L70 17 L88 18 Z" led="M85.5 14 L72.5 12.5" />
+      <Path d="M17 49 C35 44 65 44 83 49 L80 70 C60 67 40 67 20 70 Z" fill={`url(#${ids.glass})`} />
+      <GlassStreaks x1={20} y1={46} x2={80} y2={69} />
+      <Path d="M16 53 L20 70 L20 142 L16 150 L13 146 L13 57 Z" fill={`url(#${ids.glassSide})`} />
+      <Path d="M84 53 L80 70 L80 142 L84 150 L87 146 L87 57 Z" fill={`url(#${ids.glassSide})`} />
+      {/* Sunroof + rails */}
+      <Rect x={32} y={78} width={36} height={26} rx={3} fill={`url(#${ids.glass})`} />
+      <GlassStreaks x1={32} y1={78} x2={68} y2={104} />
+      <G stroke="#1f2937" strokeWidth={2.6} strokeLinecap="round">
+        <Path d="M24 76 L24 138 M76 76 L76 138" />
+      </G>
+      <G stroke="#9ca3af" strokeWidth={0.8} strokeLinecap="round">
+        <Path d="M24 76 L24 138 M76 76 L76 138" />
+      </G>
+      <Path d="M20 142 L80 142 L82 158 L18 158 Z" fill={`url(#${ids.glass})`} />
+      <Taillights ids={ids} y={162} />
+    </>
+  );
+}
+
+function Pickup({ ids, color }: { ids: CarIds; color: string }) {
+  const cab =
+    'M16 8 C30 4 70 4 84 8 C90 10 91 16 91 26 L91 92 L9 92 L9 26 C9 16 10 10 16 8 Z';
+  return (
+    <>
+      <Wheels inset={4} w={10} h={30} rear={124} />
+      <Mirror x={11} y={54} color={color} />
+      <Mirror x={89} y={54} color={color} flip />
+      <Body ids={ids} d={cab}>
+        <Ellipse cx={50} cy={24} rx={28} ry={14} fill={`url(#${ids.sheen})`} />
+        <Rect x={21} y={70} width={58} height={22} fill={shade(color, -0.12)} />
+      </Body>
+      <Rect x={33} y={6} width={34} height={8} rx={2} fill="#111827" />
+      <Rect x={33} y={8.6} width={34} height={1.4} fill={`url(#${ids.chrome})`} />
+      <Headlight ids={ids} d="M13 11 L30 9 L30 17 L13 18 Z" led="M15.5 14 L27.5 12.5" />
+      <Headlight ids={ids} d="M87 11 L70 9 L70 17 L87 18 Z" led="M84.5 14 L72.5 12.5" />
+      <Path d="M17 47 C35 42 65 42 83 47 L80 70 C60 67 40 67 20 70 Z" fill={`url(#${ids.glass})`} />
+      <GlassStreaks x1={20} y1={44} x2={80} y2={69} />
+      <Path d="M21 88 L79 88 L79 92 L21 92 Z" fill={`url(#${ids.glass})`} />
+      {/* Bed */}
+      <Path d="M9 95 L91 95 L91 162 C91 170 87 173 80 173 L20 173 C13 173 9 170 9 162 Z" fill={shade(color, -0.25)} />
+      <Rect x={15} y={99} width={70} height={66} rx={3} fill="#1b1e24" />
+      <G stroke="#2c3038" strokeWidth={2}>
+        {Array.from({ length: 6 }, (_, i) => (
+          <Path key={i} d={`M${22 + i * 11.2} 102 L${22 + i * 11.2} 162`} />
+        ))}
+      </G>
+      <Rect x={9} y={95} width={4} height={74} fill={shade(color, 0.1)} />
+      <Rect x={87} y={95} width={4} height={74} fill={shade(color, -0.4)} />
+      <Rect x={10} y={166} width={80} height={6} rx={2} fill={shade(color, -0.1)} />
+      <Rect x={13} y={167} width={14} height={4} rx={1} fill={`url(#${ids.tail})`} />
+      <Rect x={73} y={167} width={14} height={4} rx={1} fill={`url(#${ids.tail})`} />
+    </>
+  );
+}
+
+function Van({ ids, color }: { ids: CarIds; color: string }) {
+  const cab = 'M16 6 C30 2 70 2 84 6 C90 9 91 15 91 26 L91 50 L9 50 L9 26 C9 15 10 9 16 6 Z';
+  return (
+    <>
+      <Wheels inset={4} w={10} h={30} />
+      <Mirror x={10} y={34} color={color} />
+      <Mirror x={90} y={34} color={color} flip />
+      <Body ids={ids} d={cab}>
+        <Ellipse cx={50} cy={16} rx={30} ry={10} fill={`url(#${ids.sheen})`} />
+      </Body>
+      <Headlight ids={ids} d="M13 9 L30 7 L30 14 L13 15 Z" led="M15.5 11.5 L27.5 10" />
+      <Headlight ids={ids} d="M87 9 L70 7 L70 14 L87 15 Z" led="M84.5 11.5 L72.5 10" />
+      <Path d="M15 24 C35 19 65 19 85 24 L83 44 L17 44 Z" fill={`url(#${ids.glass})`} />
+      <GlassStreaks x1={17} y1={21} x2={83} y2={44} />
+      {/* Cargo box */}
+      <Rect x={6} y={52} width={88} height={121} rx={4} fill="#d6dbe2" />
+      <Rect x={6} y={52} width={88} height={121} rx={4} fill={`url(#${ids.light})`} />
+      <Rect x={6} y={52} width={6} height={121} rx={3} fill="#ffffff" opacity={0.35} />
+      <Rect x={88} y={52} width={6} height={121} rx={3} fill="#000" opacity={0.2} />
+      <G stroke="#9aa3ae" strokeWidth={1}>
+        {Array.from({ length: 7 }, (_, i) => (
+          <Path key={i} d={`M8 ${66 + i * 15} L92 ${66 + i * 15}`} />
+        ))}
+      </G>
+      <Rect x={20} y={100} width={60} height={22} rx={3} fill={color} />
+      <SvgText x={50} y={115} fontSize={9} fontWeight="bold" fill="#f8fafc" textAnchor="middle">
+        EXPRES
+      </SvgText>
+      <Rect x={8} y={168} width={14} height={4} rx={1} fill={`url(#${ids.tail})`} />
+      <Rect x={78} y={168} width={14} height={4} rx={1} fill={`url(#${ids.tail})`} />
+    </>
+  );
+}
+
+export const TrafficCarArt = memo(function TrafficCarArt({ width, height, color, variant }: TrafficProps) {
+  const ids = useCarIds('car');
+  const clipBody =
+    variant === 'hatch' ? HATCH_BODY : variant === 'suv' || variant === 'pickup' || variant === 'van' ? SUV_BODY : SEDAN_BODY;
+  const paint = variant === 'taxi' ? '#facc15' : color;
+  return (
+    <Svg width={width} height={height} viewBox={VB} preserveAspectRatio="none">
+      <CarDefs ids={ids} color={paint} body={clipBody} />
+      {(variant === 'sedan' || variant === 'taxi') && <Sedan ids={ids} color={paint} variant={variant} />}
+      {variant === 'hatch' && <Hatch ids={ids} color={paint} />}
+      {variant === 'suv' && <Suv ids={ids} color={paint} />}
+      {variant === 'pickup' && <Pickup ids={ids} color={paint} />}
+      {variant === 'van' && <Van ids={ids} color={paint} />}
     </Svg>
   );
 });
@@ -236,58 +574,108 @@ export const TrafficCarArt = memo(function TrafficCarArt({
 // ---------------------------------------------------------------------------
 // Road hazards.
 
+/** Traffic cone seen from above: rubber base, cone with reflective bands. */
 export const ConeArt = memo(function ConeArt({ size }: { size: number }) {
   const id = useSvgId('cone');
   return (
-    <Svg width={size} height={size} viewBox="0 0 40 40">
+    <Svg width={size} height={size} viewBox="-4 -4 48 48">
       <Defs>
-        <RadialGradient id={`${id}r`} cx="40%" cy="38%" r="60%">
-          <Stop offset="0" stopColor="#fdba74" />
-          <Stop offset="0.6" stopColor="#f97316" />
-          <Stop offset="1" stopColor="#c2410c" />
+        <LinearGradient id={`${id}b`} x1="0" y1="0" x2="1" y2="1">
+          <Stop offset="0" stopColor="#fb923c" />
+          <Stop offset="1" stopColor="#9a3412" />
+        </LinearGradient>
+        <RadialGradient id={`${id}c`} cx="38%" cy="34%" r="70%">
+          <Stop offset="0" stopColor="#fed7aa" />
+          <Stop offset="0.35" stopColor="#fb923c" />
+          <Stop offset="0.8" stopColor="#ea580c" />
+          <Stop offset="1" stopColor="#9a3412" />
+        </RadialGradient>
+        <LinearGradient id={`${id}w`} x1="0" y1="0" x2="1" y2="1">
+          <Stop offset="0" stopColor="#ffffff" />
+          <Stop offset="0.6" stopColor="#e2e8f0" />
+          <Stop offset="1" stopColor="#94a3b8" />
+        </LinearGradient>
+        <RadialGradient id={`${id}s`} cx="50%" cy="50%" r="50%">
+          <Stop offset="0" stopColor="#000" stopOpacity={0.55} />
+          <Stop offset="1" stopColor="#000" stopOpacity={0} />
         </RadialGradient>
       </Defs>
-      <Rect x={3} y={3} width={34} height={34} rx={7} fill="#7c2d12" />
-      <Rect x={4} y={4} width={32} height={32} rx={6} fill="#ea580c" />
-      <Circle cx={20} cy={20} r={14} fill={`url(#${id}r)`} />
-      <Circle cx={20} cy={20} r={9.5} fill="none" stroke="#f8fafc" strokeWidth={4} />
-      <Circle cx={20} cy={20} r={4.5} fill="#fed7aa" />
-      <Circle cx={17} cy={16} r={2} fill="#fff" opacity={0.7} />
+      {/* Contact shadow */}
+      <Ellipse cx={23} cy={24} rx={24} ry={24} fill={`url(#${id}s)`} />
+      {/* Base */}
+      <Rect x={3} y={3} width={34} height={34} rx={8} fill="#431407" />
+      <Rect x={3.5} y={3.5} width={33} height={33} rx={7.5} fill={`url(#${id}b)`} opacity={0.9} />
+      <Path d="M8 5 L32 5" stroke="#fff" strokeOpacity={0.35} strokeWidth={1} strokeLinecap="round" />
+      <Circle cx={6} cy={6} r={1} fill="#431407" />
+      <Circle cx={34} cy={34} r={1} fill="#431407" />
+      {/* Cone body, offset slightly to fake height */}
+      <Circle cx={20.5} cy={21} r={15.5} fill="#000" opacity={0.3} />
+      <Circle cx={19} cy={19} r={15} fill={`url(#${id}c)`} />
+      <Circle cx={19} cy={19} r={10.2} fill="none" stroke={`url(#${id}w)`} strokeWidth={3.6} />
+      <Circle cx={18.6} cy={18.6} r={5.8} fill="none" stroke={`url(#${id}w)`} strokeWidth={2} />
+      <Circle cx={18.3} cy={18.3} r={2.6} fill="#fdba74" />
+      <Circle cx={17.5} cy={17.4} r={1.1} fill="#fff" opacity={0.85} />
+      <Path d="M10 12 A12 12 0 0 1 16 7.5" stroke="#fff" strokeOpacity={0.5} strokeWidth={1.2} fill="none" strokeLinecap="round" />
     </Svg>
   );
 });
 
+/** Road barricade: A-frame legs, reflective chevron board and two warning lamps. */
 export const BarrierArt = memo(function BarrierArt({ width, height }: SizeProps) {
   const id = useSvgId('bar');
-  const stripes = Array.from({ length: 10 }, (_, i) => {
-    const x = i * 13 - 8;
-    return `${x},22 ${x + 10},4 ${x + 17},4 ${x + 7},22`;
+  const stripes = Array.from({ length: 12 }, (_, i) => {
+    const x = i * 11 - 10;
+    return `${x},23 ${x + 9},7 ${x + 15},7 ${x + 6},23`;
   });
   return (
-    <Svg width={width} height={height} viewBox="0 0 100 26" preserveAspectRatio="none">
+    <Svg width={width} height={height} viewBox="0 0 105 30" preserveAspectRatio="none">
       <Defs>
         <ClipPath id={`${id}c`}>
-          <Rect x={2} y={4} width={96} height={18} rx={4} />
+          <Rect x={3} y={7} width={99} height={16} rx={3} />
         </ClipPath>
-        <RadialGradient id={`${id}l`} cx="50%" cy="50%" r="50%">
-          <Stop offset="0" stopColor="#fde047" stopOpacity={1} />
-          <Stop offset="1" stopColor="#f59e0b" stopOpacity={0} />
-        </RadialGradient>
+        <LinearGradient id={`${id}w`} x1="0" y1="0" x2="0" y2="1">
+          <Stop offset="0" stopColor="#ffffff" />
+          <Stop offset="1" stopColor="#cbd5e1" />
+        </LinearGradient>
+        <LinearGradient id={`${id}r`} x1="0" y1="0" x2="0" y2="1">
+          <Stop offset="0" stopColor="#f87171" />
+          <Stop offset="1" stopColor="#b91c1c" />
+        </LinearGradient>
+        <LinearGradient id={`${id}m`} x1="0" y1="0" x2="1" y2="0">
+          <Stop offset="0" stopColor="#6b7280" />
+          <Stop offset="0.5" stopColor="#d1d5db" />
+          <Stop offset="1" stopColor="#4b5563" />
+        </LinearGradient>
       </Defs>
-      <Rect x={6} y={20} width={8} height={6} fill="#374151" />
-      <Rect x={86} y={20} width={8} height={6} fill="#374151" />
-      <Rect x={2} y={4} width={96} height={18} rx={4} fill="#f8fafc" />
+      {/* Shadow */}
+      <Rect x={5} y={10} width={99} height={19} rx={4} fill="#000" opacity={0.35} />
+      {/* A-frame legs */}
+      {[10, 89].map((x) => (
+        <G key={x}>
+          <Rect x={x - 1} y={1} width={8} height={28} rx={1.5} fill="#1f2937" />
+          <Rect x={x} y={2} width={6} height={26} rx={1} fill={`url(#${id}m)`} />
+          <Rect x={x - 2} y={0} width={10} height={3} rx={1} fill="#111827" />
+          <Rect x={x - 2} y={27} width={10} height={3} rx={1} fill="#111827" />
+        </G>
+      ))}
+      {/* Board */}
+      <Rect x={3} y={7} width={99} height={16} rx={3} fill={`url(#${id}w)`} />
       <G clipPath={`url(#${id}c)`}>
         {stripes.map((p) => (
-          <Polygon key={p} points={p} fill="#dc2626" />
+          <Polygon key={p} points={p} fill={`url(#${id}r)`} />
         ))}
-        <Rect x={2} y={4} width={96} height={5} fill="#fff" opacity={0.25} />
+        <Rect x={3} y={7} width={99} height={3.5} fill="#fff" opacity={0.35} />
+        <Rect x={3} y={20} width={99} height={3} fill="#000" opacity={0.2} />
       </G>
-      <Rect x={2} y={4} width={96} height={18} rx={4} fill="none" stroke="#111827" strokeWidth={1.5} />
-      <Circle cx={10} cy={4} r={7} fill={`url(#${id}l)`} />
-      <Circle cx={90} cy={4} r={7} fill={`url(#${id}l)`} />
-      <Circle cx={10} cy={4} r={2.5} fill="#fef08a" />
-      <Circle cx={90} cy={4} r={2.5} fill="#fef08a" />
+      <Rect x={3} y={7} width={99} height={16} rx={3} fill="none" stroke="#0f172a" strokeWidth={1.2} />
+      {/* Lamp housings */}
+      {[13, 92].map((x) => (
+        <G key={`l${x}`}>
+          <Circle cx={x} cy={5} r={4.4} fill="#1f2937" />
+          <Circle cx={x} cy={5} r={3.2} fill="#d97706" />
+          <Circle cx={x - 1} cy={4} r={1.1} fill="#fef3c7" opacity={0.8} />
+        </G>
+      ))}
     </Svg>
   );
 });
