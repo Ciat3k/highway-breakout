@@ -257,6 +257,141 @@ def click():
     return fade(x, 0.0005, 0.01)
 
 
+def music_loop():
+    """16-bar synthwave chase loop in A minor at 140 BPM (about 27 s)."""
+    bpm = 140
+    beat = 60 / bpm
+    step = beat / 4  # 16th note
+    bars = 16
+    loop_len = int(SR * beat * 4 * bars)
+    # Render two loops back to back so echoes and pad tails wrap around, then keep the second.
+    total = loop_len * 2
+    mix = {k: np.zeros(total) for k in ('drums', 'bass', 'pad', 'lead')}
+
+    def midi(n):
+        return 440.0 * 2 ** ((n - 69) / 12)
+
+    # Am | F | C | G | Am | F | C | E  (root midi notes and chord tones)
+    prog = [
+        (45, [57, 60, 64]),
+        (41, [57, 60, 65]),
+        (48, [55, 60, 64]),
+        (43, [55, 59, 62]),
+        (45, [57, 60, 64]),
+        (41, [57, 60, 65]),
+        (48, [55, 60, 64]),
+        (40, [56, 59, 64]),
+    ]
+
+    def add(track, start_s, sig):
+        i = int(start_s * SR)
+        for rep in (0, loop_len):
+            a = i + rep
+            if a >= total:
+                continue
+            seg = sig[: total - a]
+            mix[track][a:a + len(seg)] += seg
+
+    def saw(freq, n, detune=0.0):
+        t = np.arange(n) / SR
+        return 2 * ((t * freq * (1 + detune)) % 1) - 1
+
+    # --- drums -----------------------------------------------------------
+    kick_n = int(SR * 0.3)
+    kt = np.arange(kick_n) / SR
+    kick = np.sin(2 * math.pi * np.cumsum(45 + 90 * np.exp(-kt * 30)) / SR) * np.exp(-kt * 9)
+    kick += np.exp(-kt * 300) * 0.4  # click
+    snare_n = int(SR * 0.22)
+    st = np.arange(snare_n) / SR
+    snare = biquad(noise(0.22), 'bandpass', 1900, 0.9) * np.exp(-st * 18) * 2.2
+    snare += np.sin(2 * math.pi * 185 * st) * np.exp(-st * 25) * 0.6
+    hat_n = int(SR * 0.05)
+    ht = np.arange(hat_n) / SR
+    hat = biquad(noise(0.05), 'highpass', 7000) * np.exp(-ht * 90)
+    open_hat = biquad(noise(0.18), 'highpass', 6500) * np.exp(-np.arange(int(SR * 0.18)) / SR * 22)
+
+    kick_times = []
+    for b in range(bars):
+        for q in range(4):
+            t0 = (b * 4 + q) * beat
+            add('drums', t0, kick * 1.0)
+            kick_times.append(t0)
+            if q in (1, 3):
+                add('drums', t0, snare * 0.55)
+            for s16 in range(4):
+                ts = t0 + s16 * step
+                if s16 == 2:
+                    add('drums', ts, open_hat * 0.22)
+                else:
+                    add('drums', ts, hat * (0.28 if s16 % 2 else 0.18))
+        # Snare fill at the end of every 4th bar.
+        if b % 4 == 3:
+            for k in range(4):
+                add('drums', (b * 4 + 3) * beat + k * step, snare * (0.3 + 0.1 * k))
+
+    # Sidechain envelope: duck everything melodic on each kick.
+    duck = np.ones(total)
+    dn = int(SR * beat * 0.9)
+    shape = 1 - 0.65 * np.exp(-np.arange(dn) / SR * 9)
+    for t0 in kick_times:
+        for rep in (0, loop_len):
+            a = int(t0 * SR) + rep
+            if a < total:
+                seg = shape[: total - a]
+                duck[a:a + len(seg)] = np.minimum(duck[a:a + len(seg)], seg)
+
+    # --- bass: 16th-note octave pulse --------------------------------------
+    note_n = int(SR * step * 0.9)
+    env = np.minimum(1, np.arange(note_n) / (SR * 0.004)) * np.exp(-np.arange(note_n) / SR * 14)
+    for b in range(bars):
+        root = prog[b % 8][0]
+        for s16 in range(16):
+            n = root + (12 if s16 % 4 == 2 else 0)
+            f = midi(n)
+            sig = (saw(f, note_n) + saw(f, note_n, 0.006)) * 0.5 * env
+            add('bass', (b * 4 * 4 + s16) * step, sig)
+    mix['bass'] = biquad(mix['bass'], 'lowpass', 520, 1.1)
+
+    # --- pad: detuned saw chords, one per bar ------------------------------
+    bar_s = beat * 4
+    pad_n = int(SR * bar_s * 1.15)
+    pt = np.arange(pad_n) / SR
+    penv = np.minimum(1, pt / 0.25) * np.clip((bar_s * 1.15 - pt) / 0.3, 0, 1)
+    for b in range(bars):
+        tones = prog[b % 8][1]
+        sig = np.zeros(pad_n)
+        for n in tones:
+            f = midi(n)
+            sig += saw(f, pad_n, -0.004) + saw(f, pad_n, 0.004)
+        add('pad', b * bar_s, sig * penv * 0.18)
+    mix['pad'] = biquad(mix['pad'], 'lowpass', 1500, 0.8)
+
+    # --- lead arpeggio (second half only) with a dotted-8th echo -----------
+    arp_n = int(SR * step * 0.8)
+    at = np.arange(arp_n) / SR
+    aenv = np.minimum(1, at / 0.003) * np.exp(-at * 16)
+    pattern = [0, 1, 2, 1, 0, 2, 1, 2]
+    for b in range(8, bars):
+        tones = prog[b % 8][1]
+        for s16 in range(16):
+            n = tones[pattern[s16 % 8]] + 12 + (12 if s16 in (6, 14) else 0)
+            f = midi(n)
+            t_n = np.arange(arp_n) / SR
+            sq = np.sign(np.sin(2 * math.pi * f * t_n)) * 0.5 + np.sin(2 * math.pi * f * t_n) * 0.5
+            add('lead', (b * 16 + s16) * step, sq * aenv * 0.22)
+    lead = biquad(mix['lead'], 'lowpass', 3000)
+    delay = int(SR * step * 3)
+    echo = np.zeros(total)
+    for k, g in enumerate([0.45, 0.25, 0.12]):
+        d = delay * (k + 1)
+        echo[d:] += lead[:-d] * g
+    mix['lead'] = lead + echo
+
+    out = mix['drums'] * 0.9 + (mix['bass'] * 0.9 + mix['pad'] * 0.75 + mix['lead'] * 0.8) * duck
+    out = soft_clip(out * 0.8, 1.3)
+    return out[loop_len:]
+
+
 if __name__ == '__main__':
     write('engine', engine_loop(), 0.85)
     write('siren', siren_loop(), 0.8)
@@ -267,3 +402,4 @@ if __name__ == '__main__':
     write('start', start_rev(), 0.85)
     write('gameover', game_over(), 0.85)
     write('click', click(), 0.7)
+    write('music', music_loop(), 0.8)

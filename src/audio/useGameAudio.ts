@@ -19,6 +19,10 @@ const EFFECTS: Record<SoundEffect, { source: number; volume: number; voices: num
 
 const ENGINE_SOURCE = require('../../assets/sounds/engine.wav');
 const SIREN_SOURCE = require('../../assets/sounds/siren.wav');
+const MUSIC_SOURCE = require('../../assets/sounds/music.wav');
+
+/** Music sits under the effects: a little louder while driving than in the menu. */
+const MUSIC_VOLUME = { ready: 0.28, running: 0.34 } as const;
 
 const MIN_KMH = (BASE_SPEED / PX_PER_METER) * 3.6;
 const MAX_KMH = (MAX_SPEED / PX_PER_METER) * 3.6;
@@ -28,6 +32,7 @@ interface Players {
   effects: Record<SoundEffect, { voices: AudioPlayer[]; next: number }>;
   engine: AudioPlayer;
   siren: AudioPlayer;
+  music: AudioPlayer;
 }
 
 function createPlayers(): Players {
@@ -50,7 +55,11 @@ function createPlayers(): Players {
   siren.loop = true;
   siren.volume = 0;
 
-  return { effects, engine, siren };
+  const music = createAudioPlayer(MUSIC_SOURCE);
+  music.loop = true;
+  music.volume = MUSIC_VOLUME.ready;
+
+  return { effects, engine, siren, music };
 }
 
 interface GameAudioOptions {
@@ -60,7 +69,7 @@ interface GameAudioOptions {
 }
 
 /**
- * Owns every sound in the game: looping engine and siren that follow the HUD
+ * Owns every sound in the game: background music, looping engine and siren that follow the HUD
  * (speed and chase heat), plus a small voice pool per one-shot effect.
  */
 export function useGameAudio({ phase, hud, muted }: GameAudioOptions) {
@@ -76,6 +85,7 @@ export function useGameAudio({ phase, hud, muted }: GameAudioOptions) {
       Object.values(p.effects).forEach((e) => e.voices.forEach((v) => v.remove()));
       p.engine.remove();
       p.siren.remove();
+      p.music.remove();
       players.current = null;
     };
   }, []);
@@ -104,6 +114,19 @@ export function useGameAudio({ phase, hud, muted }: GameAudioOptions) {
       p.siren.pause();
     }
   }, [loopsOn]);
+
+  // Background music: plays in the menu and while driving, stops on game over.
+  useEffect(() => {
+    const p = players.current;
+    if (!p) return;
+    if (muted || phase === 'over') {
+      p.music.pause();
+      if (phase === 'over') p.music.seekTo(0).catch(() => {});
+      return;
+    }
+    p.music.volume = MUSIC_VOLUME[phase];
+    p.music.play();
+  }, [phase, muted]);
 
   // Engine pitch follows speed, siren volume follows how close the police is.
   useEffect(() => {
