@@ -45,7 +45,7 @@ export function createObstaclePool(): ObstacleSlot[] {
 export const OBSTACLE_POOL_KINDS = POOL_KINDS;
 
 export function computeLayout(width: number, height: number): GameLayout {
-  const roadWidth = Math.min(width * 0.84, 520);
+  const roadWidth = Math.min(width * 0.78, 500);
   const roadLeft = (width - roadWidth) / 2;
   const laneW = roadWidth / LANE_COUNT;
   const carW = laneW * 0.6;

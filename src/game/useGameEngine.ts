@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Easing,
   useFrameCallback,
@@ -36,6 +36,7 @@ import {
   type HudState,
   type ObstacleKind,
   type ObstacleSlot,
+  type RunResult,
 } from './types';
 
 /** Shared values the views read from; everything here lives on the UI thread. */
@@ -48,6 +49,14 @@ export interface GameSharedState {
   policeGap: SharedValue<number>;
   jumpT: SharedValue<number>;
   invulnT: SharedValue<number>;
+  /** Current scroll speed in px/s. */
+  speed: SharedValue<number>;
+  /** Remaining screen-shake time in seconds. */
+  shakeT: SharedValue<number>;
+  /** Seconds since the last crash (large when there was none). */
+  hitAge: SharedValue<number>;
+  hitX: SharedValue<number>;
+  hitY: SharedValue<number>;
   roadOffset: SharedValue<number>;
   elapsed: SharedValue<number>;
   obstacles: SharedValue<ObstacleSlot[]>;
@@ -69,6 +78,7 @@ const INITIAL_HUD: HudState = {
   kmh: Math.round((BASE_SPEED / PX_PER_METER) * 3.6),
   pressure: 0,
   jumpReady: true,
+  jumpCharge: 1,
 };
 
 function pickKind(): ObstacleKind {
@@ -99,26 +109,39 @@ export function useGameEngine(layout: GameLayout) {
   const elapsed = useSharedValue(0);
   const nextSpawn = useSharedValue(FIRST_SPAWN_PX);
   const hudTimer = useSharedValue(0);
+  const speedSV = useSharedValue(BASE_SPEED);
+  const maxSpeed = useSharedValue(BASE_SPEED);
+  const shakeT = useSharedValue(0);
+  const hitAge = useSharedValue(99);
+  const hitX = useSharedValue(0);
+  const hitY = useSharedValue(0);
   /** Set inside obstacles.modify(); a local variable would not survive the worklet closure copy. */
   const hitThisFrame = useSharedValue(false);
   const obstacles = useSharedValue<ObstacleSlot[]>(createObstaclePool());
 
   const [hud, setHud] = useState<HudState>(INITIAL_HUD);
   const [phase, setPhase] = useState<GamePhase>('ready');
-  const [lastScore, setLastScore] = useState(0);
+  const [result, setResult] = useState<RunResult>({ distance: 0, maxKmh: 0, newBest: false });
   const [best, setBest] = useState(0);
+  const bestRef = useRef(0);
 
   const onStarted = useCallback(() => setPhase('running'), []);
-  const onGameOver = useCallback((score: number) => {
+  const onGameOver = useCallback((distanceM: number, maxKmh: number) => {
+    const newBest = distanceM > bestRef.current;
+    if (newBest) {
+      bestRef.current = distanceM;
+      setBest(distanceM);
+    }
+    setResult({ distance: distanceM, maxKmh, newBest });
     setPhase('over');
-    setLastScore(score);
-    setBest((b) => Math.max(b, score));
   }, []);
 
   useFrameCallback((frame) => {
     'worklet';
     const dt = Math.min((frame.timeSincePreviousFrame ?? 16) / 1000, 0.05);
     elapsed.value += dt;
+    hitAge.value += dt;
+    shakeT.value = Math.max(0, shakeT.value - dt);
     if (status.value !== GameStatus.Running) return;
 
     const L = layoutSV.value;
@@ -132,6 +155,8 @@ export function useGameEngine(layout: GameLayout) {
     // Speed ramps up with distance; a crash slows the getaway car briefly.
     const target = Math.min(MAX_SPEED, BASE_SPEED + distance.value * SPEED_PER_METER);
     const speed = slowT.value > 0 ? target * HIT_SLOWDOWN : target;
+    speedSV.value = speed;
+    if (speed > maxSpeed.value) maxSpeed.value = speed;
     const dy = speed * dt;
     roadOffset.value += dy;
     distance.value += dy / PX_PER_METER;
@@ -204,6 +229,8 @@ export function useGameEngine(layout: GameLayout) {
         if (pRight > oLeft && pLeft < oRight && pBottom > o.y && pTop < o.y + size.h) {
           o.active = false;
           hitThisFrame.value = true;
+          hitX.value = (Math.max(pLeft, oLeft) + Math.min(pRight, oRight)) / 2;
+          hitY.value = Math.max(pTop, o.y);
         }
       }
       return arr;
@@ -219,10 +246,16 @@ export function useGameEngine(layout: GameLayout) {
       policeGap.value -= HIT_GAP_PENALTY;
       invulnT.value = HIT_INVULNERABLE_SEC;
       slowT.value = HIT_SLOW_SEC;
+      shakeT.value = 0.4;
+      hitAge.value = 0;
       if (policeGap.value <= 0) {
         policeGap.value = 0;
         status.value = GameStatus.Over;
-        scheduleOnRN(onGameOver, Math.floor(distance.value));
+        scheduleOnRN(
+          onGameOver,
+          Math.floor(distance.value),
+          Math.round((maxSpeed.value / PX_PER_METER) * 3.6),
+        );
       }
     }
 
@@ -234,6 +267,7 @@ export function useGameEngine(layout: GameLayout) {
         kmh: Math.round((speed / PX_PER_METER) * 3.6),
         pressure: 1 - policeGap.value,
         jumpReady: jumpCd.value <= 0,
+        jumpCharge: 1 - jumpCd.value / JUMP_COOLDOWN,
       });
     }
   });
@@ -280,13 +314,17 @@ export function useGameEngine(layout: GameLayout) {
     roadOffset.value = 0;
     nextSpawn.value = FIRST_SPAWN_PX;
     hudTimer.value = 0;
+    speedSV.value = BASE_SPEED;
+    maxSpeed.value = BASE_SPEED;
+    shakeT.value = 0;
+    hitAge.value = 99;
     obstacles.value = createObstaclePool();
     setHud(INITIAL_HUD);
     setPhase('running');
     status.value = GameStatus.Running;
   }, [
     status, lane, playerX, policeX, policeGap, jumpT, jumpCd, invulnT, slowT,
-    distance, roadOffset, nextSpawn, hudTimer, obstacles,
+    distance, roadOffset, nextSpawn, hudTimer, obstacles, speedSV, maxSpeed, shakeT, hitAge,
   ]);
 
   const shared: GameSharedState = {
@@ -298,6 +336,11 @@ export function useGameEngine(layout: GameLayout) {
     policeGap,
     jumpT,
     invulnT,
+    speed: speedSV,
+    shakeT,
+    hitAge,
+    hitX,
+    hitY,
     roadOffset,
     elapsed,
     obstacles,
@@ -305,5 +348,5 @@ export function useGameEngine(layout: GameLayout) {
 
   const controls: GameControls = { moveLane, jump, start, restart };
 
-  return { shared, controls, hud, phase, lastScore, best };
+  return { shared, controls, hud, phase, result, best };
 }

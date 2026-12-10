@@ -1,9 +1,18 @@
 import { StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 
-import { TRAFFIC_COLORS, obstacleSize } from '../game/constants';
+import { Glow } from '../art/Glow';
+import { BarrierArt, ConeArt, TrafficCarArt, type TrafficVariant } from '../art/Vehicles';
+import { obstacleSize } from '../game/constants';
 import type { GameLayout, ObstacleKind, ObstacleSlot } from '../game/types';
-import { Car } from './Car';
+
+const TRAFFIC: { color: string; variant: TrafficVariant }[] = [
+  { color: '#2563eb', variant: 'sedan' },
+  { color: '#16a34a', variant: 'suv' },
+  { color: '#0f766e', variant: 'van' },
+  { color: '#ca8a04', variant: 'sedan' },
+  { color: '#7c3aed', variant: 'suv' },
+];
 
 interface ObstacleProps {
   index: number;
@@ -25,41 +34,42 @@ export function Obstacle({ index, kind, layout, obstacles }: ObstacleProps) {
     return { opacity: 1, transform: [{ translateX: x }, { translateY: o.y }] };
   });
 
+  const traffic = TRAFFIC[index % TRAFFIC.length];
+
   return (
     <Animated.View style={[styles.slot, { width: w, height: h }, style]} pointerEvents="none">
-      {kind === 'cone' && <Cone size={w} />}
-      {kind === 'barrier' && <Barrier width={w} height={h} />}
+      {/* Drop shadow */}
+      <View
+        style={[
+          styles.shadow,
+          { left: w * 0.08, top: h * 0.06, width: w, height: h, borderRadius: Math.min(w, h) * 0.25 },
+        ]}
+      />
       {kind === 'car' && (
-        <Car width={w} height={h} color={TRAFFIC_COLORS[index % TRAFFIC_COLORS.length]} />
+        <>
+          <View style={{ position: 'absolute', left: -w * 0.35, top: h * 0.78, width: w * 1.7, height: h * 0.55 }}>
+            <Glow width={w * 1.7} height={h * 0.55} color="#ff2020" intensity={0.45} />
+          </View>
+          <View style={{ position: 'absolute', left: -w * 0.15, top: -h * 0.55, width: w * 1.3, height: h * 0.7 }}>
+            <Glow width={w * 1.3} height={h * 0.7} color="#fff3c4" intensity={0.22} />
+          </View>
+          <TrafficCarArt width={w} height={h} color={traffic.color} variant={traffic.variant} />
+        </>
+      )}
+      {kind === 'cone' && <ConeArt size={w} />}
+      {kind === 'barrier' && (
+        <>
+          <View style={{ position: 'absolute', left: -w * 0.1, top: -h * 1.2, width: w * 1.2, height: h * 3.4 }}>
+            <Glow width={w * 1.2} height={h * 3.4} color="#f59e0b" intensity={0.18} />
+          </View>
+          <BarrierArt width={w} height={h} />
+        </>
       )}
     </Animated.View>
   );
 }
 
-function Cone({ size }: { size: number }) {
-  return (
-    <View style={[styles.cone, { width: size, height: size, borderRadius: size * 0.2 }]}>
-      <View style={[styles.coneRing, { width: size * 0.6, height: size * 0.6, borderRadius: size * 0.3 }]}>
-        <View style={{ width: size * 0.28, height: size * 0.28, borderRadius: size * 0.14, backgroundColor: '#f97316' }} />
-      </View>
-    </View>
-  );
-}
-
-function Barrier({ width, height }: { width: number; height: number }) {
-  const stripes = 6;
-  return (
-    <View style={[styles.barrier, { width, height, borderRadius: height * 0.25 }]}>
-      {Array.from({ length: stripes }, (_, i) => (
-        <View key={i} style={{ flex: 1, backgroundColor: i % 2 === 0 ? '#dc2626' : '#f8fafc' }} />
-      ))}
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   slot: { position: 'absolute', left: 0, top: 0 },
-  cone: { backgroundColor: '#ea580c', alignItems: 'center', justifyContent: 'center' },
-  coneRing: { backgroundColor: '#f8fafc', alignItems: 'center', justifyContent: 'center' },
-  barrier: { flexDirection: 'row', overflow: 'hidden', borderWidth: 2, borderColor: '#1f2937' },
+  shadow: { position: 'absolute', backgroundColor: 'rgba(0,0,0,0.35)' },
 });

@@ -39,4 +39,12 @@ export interface HudState {
   /** 0 = police far away, 1 = caught. */
   pressure: number;
   jumpReady: boolean;
+  /** 0 = jump just used, 1 = ready. */
+  jumpCharge: number;
+}
+
+export interface RunResult {
+  distance: number;
+  maxKmh: number;
+  newBest: boolean;
 }
