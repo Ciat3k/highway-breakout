@@ -12,30 +12,40 @@ interface PoliceCarProps {
   layout: GameLayout;
 }
 
-/** Police cruiser behind the player; the smaller the gap, the closer it rides. */
+/**
+ * Police cruiser behind the player. Its distance mirrors the POŚCIG bar: the higher the bar,
+ * the closer it rides, the faster the siren flashes, and near the top it lunges at the bumper.
+ */
 export function PoliceCar({ game, layout: L }: PoliceCarProps) {
-  const { policeX, policeGap, elapsed } = game;
+  const { policeX, policeVis, sirenPhase, elapsed } = game;
 
   const carStyle = useAnimatedStyle(() => {
+    const p = 1 - policeVis.value;
     const x = L.roadLeft + (policeX.value + 0.5) * L.laneW - L.carW / 2;
-    const y = L.playerY + L.carH + 14 + policeGap.value * L.policeRange;
+    // Ramming lunges once the bar is past 60 %.
+    const ram = p > 0.6 ? Math.pow(Math.max(0, Math.sin(elapsed.value * 3.1)), 8) * ((p - 0.6) / 0.4) : 0;
+    const y = L.playerY + L.carH + 14 + policeVis.value * L.policeRange - ram * L.carH * 0.3;
     // Shakes harder the closer it gets to the player's bumper.
-    const shake = (1 - policeGap.value) * Math.sin(elapsed.value * 40) * 1.8;
-    const steer = (policeX.value - Math.round(policeX.value)) * -10;
-    return { transform: [{ translateX: x + shake }, { translateY: y }, { rotate: `${steer}deg` }] };
+    const shake = p * Math.sin(elapsed.value * 40) * 2.4;
+    const steer = (policeX.value - Math.round(policeX.value)) * -10 + p * Math.sin(elapsed.value * 5) * 2;
+    return {
+      transform: [{ translateX: x + shake }, { translateY: y }, { rotate: `${steer}deg` }, { scale: 1 + ram * 0.05 }],
+    };
   });
 
-  // Classic double-flash: two quick pulses per colour.
+  // Classic double-flash: two quick pulses per colour; brighter as the chase heats up.
   const redStyle = useAnimatedStyle(() => {
-    const t = (elapsed.value * 2.2) % 1;
+    const t = sirenPhase.value % 1;
     const on = (t < 0.12) || (t > 0.2 && t < 0.32);
-    return { opacity: on ? 1 : 0.08 };
+    return { opacity: on ? 0.6 + (1 - policeVis.value) * 0.4 : 0.06 };
   });
   const blueStyle = useAnimatedStyle(() => {
-    const t = (elapsed.value * 2.2 + 0.5) % 1;
+    const t = (sirenPhase.value + 0.5) % 1;
     const on = (t < 0.12) || (t > 0.2 && t < 0.32);
-    return { opacity: on ? 1 : 0.08 };
+    return { opacity: on ? 0.6 + (1 - policeVis.value) * 0.4 : 0.06 };
   });
+  // The light pools on the road grow with the pressure.
+  const glowScale = useAnimatedStyle(() => ({ transform: [{ scale: 0.85 + (1 - policeVis.value) * 0.6 }] }));
 
   const glowW = L.laneW * 2.6;
   const glowH = L.carH * 1.7;
@@ -50,12 +60,16 @@ export function PoliceCar({ game, layout: L }: PoliceCarProps) {
       <Animated.View
         style={[styles.abs, { left: L.carW * 0.3 - glowW / 2, top: L.carH * 0.5 - glowH / 2 }, redStyle]}
       >
-        <Glow width={glowW} height={glowH} color="#ff1f3d" intensity={0.55} />
+        <Animated.View style={glowScale}>
+          <Glow width={glowW} height={glowH} color="#ff1f3d" intensity={0.6} />
+        </Animated.View>
       </Animated.View>
       <Animated.View
         style={[styles.abs, { left: L.carW * 0.7 - glowW / 2, top: L.carH * 0.5 - glowH / 2 }, blueStyle]}
       >
-        <Glow width={glowW} height={glowH} color="#2f6bff" intensity={0.55} />
+        <Animated.View style={glowScale}>
+          <Glow width={glowW} height={glowH} color="#2f6bff" intensity={0.6} />
+        </Animated.View>
       </Animated.View>
       <View style={[styles.shadow, { left: -L.carW * 0.1, top: -L.carH * 0.03 }]}>
         <SoftShadow width={L.carW} height={L.carH} />

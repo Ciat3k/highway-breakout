@@ -10,9 +10,17 @@ import { scheduleOnRN } from 'react-native-worklets';
 
 import {
   BASE_SPEED,
+  BONUS_METERS,
+  BRAKE_COOLDOWN,
+  BRAKE_FACTOR,
+  BRAKE_GAP_PENALTY,
+  BRAKE_SEC,
+  CLEAN_AFTER_SEC,
+  CLEAN_BONUS_GAP,
+  CLEAN_BONUS_SEC,
   DOUBLE_ROW_AFTER_M,
-  DOUBLE_ROW_CHANCE,
   FIRST_SPAWN_PX,
+  GAP_CLEAN_RECOVERY_PER_SEC,
   GAP_RECOVERY_PER_SEC,
   HIT_GAP_PENALTY,
   HIT_INVULNERABLE_SEC,
@@ -22,19 +30,33 @@ import {
   JUMP_COOLDOWN,
   JUMP_DURATION,
   LANE_CHANGE_MS,
+  LANE_COUNT,
+  LANE_SIGNAL_SEC,
+  LEVEL_METERS,
+  MAX_LEVEL,
+  MAX_SPEED,
+  NITRO_BOOST,
+  NITRO_GAP_BONUS,
+  NITRO_SEC,
   OIL_AFTER_M,
   OIL_CHANCE,
   OIL_GAP_PENALTY,
+  PICKUP_AFTER_M,
+  PICKUP_CHANCE,
+  POLICE_CREEP_BASE,
+  POLICE_CREEP_PER_LEVEL,
+  PX_PER_METER,
+  SHIELD_INVULNERABLE_SEC,
   SKID_SEC,
   SKID_SLOW_SEC,
+  SPEED_PER_METER,
+  TRAFFIC_LANE_CHANGE_CHANCE,
+  TRAFFIC_MIN_SPEED_F,
   WORKS_AFTER_M,
   WORKS_CHANCE,
   WORKS_GAP_PENALTY,
-  LANE_COUNT,
-  MAX_SPEED,
-  PX_PER_METER,
-  SPEED_PER_METER,
   createObstaclePool,
+  isPickup,
   obstacleSize,
 } from './constants';
 import {
@@ -44,6 +66,7 @@ import {
   type HudState,
   type ObstacleKind,
   type ObstacleSlot,
+  type PickupKind,
   type RunResult,
 } from './types';
 
@@ -54,12 +77,17 @@ export interface GameSharedState {
   lane: SharedValue<number>;
   playerX: SharedValue<number>;
   policeX: SharedValue<number>;
+  /** Chase state: 1 = police far behind, 0 = caught. Drives the POŚCIG bar. */
   policeGap: SharedValue<number>;
+  /** policeGap smoothed for drawing, so the police car glides instead of jumping. */
+  policeVis: SharedValue<number>;
+  /** Siren phase in flashes; advances faster as the police closes in. */
+  sirenPhase: SharedValue<number>;
   jumpT: SharedValue<number>;
   invulnT: SharedValue<number>;
   /** Current scroll speed in px/s. */
   speed: SharedValue<number>;
-  /** Remaining screen-shake time in seconds. */
+  /** Remaining screen-shake strength. */
   shakeT: SharedValue<number>;
   /** Seconds since the last crash (large when there was none). */
   hitAge: SharedValue<number>;
@@ -69,6 +97,12 @@ export interface GameSharedState {
   skidT: SharedValue<number>;
   /** Spin direction of the current skid (-1 or 1). */
   spinDir: SharedValue<number>;
+  /** Remaining nitro time in seconds. */
+  nitroT: SharedValue<number>;
+  /** 1 while a shield is active. */
+  shield: SharedValue<number>;
+  /** Remaining brake time in seconds. */
+  brakeT: SharedValue<number>;
   roadOffset: SharedValue<number>;
   elapsed: SharedValue<number>;
   obstacles: SharedValue<ObstacleSlot[]>;
@@ -79,11 +113,41 @@ export interface GameControls {
   moveLane: (dir: number) => void;
   /** Worklet: hop over obstacles if the cooldown allows it. */
   jump: () => void;
+  /** Worklet: brake hard for a moment (swipe down). */
+  brake: () => void;
   /** Worklet: start the run from the ready screen. */
   start: () => void;
   /** JS: reset everything and start a new run immediately. */
   restart: () => void;
 }
+
+/**
+ * Everything noteworthy the engine reports to the screen, which turns it into
+ * sound, vibration and on-screen callouts. `value` carries event details.
+ */
+export type GameEventType =
+  | 'start'
+  | 'swish'
+  | 'jump'
+  | 'brake'
+  /** value: km/h lost */
+  | 'crash'
+  /** value: km/h lost */
+  | 'works'
+  | 'skid'
+  | 'shieldBreak'
+  | 'smash'
+  | 'nitro'
+  | 'shield'
+  /** value: metres added */
+  | 'bonus'
+  /** value: new level */
+  | 'levelUp'
+  | 'clean'
+  | 'danger'
+  | 'gameover';
+
+export type GameEventHandler = (type: GameEventType, value: number) => void;
 
 const INITIAL_HUD: HudState = {
   distance: 0,
@@ -91,17 +155,61 @@ const INITIAL_HUD: HudState = {
   pressure: 0,
   jumpReady: true,
   jumpCharge: 1,
+  level: 1,
+  shield: false,
+  nitro: 0,
+  brakeReady: true,
 };
 
-function pickKind(distanceM: number): ObstacleKind {
+function pickHazard(distanceM: number, level: number): ObstacleKind {
   'worklet';
+  const scale = 1 + (level - 1) * 0.1;
   const special = Math.random();
-  if (distanceM > WORKS_AFTER_M && special < WORKS_CHANCE) return 'works';
-  if (distanceM > OIL_AFTER_M && special < WORKS_CHANCE + OIL_CHANCE) return 'oil';
+  const works = WORKS_CHANCE * scale;
+  if (distanceM > WORKS_AFTER_M && special < works) return 'works';
+  if (distanceM > OIL_AFTER_M && special < works + OIL_CHANCE * scale) return 'oil';
   const r = Math.random();
-  if (r < 0.35) return 'cone';
-  if (r < 0.65) return 'barrier';
+  if (r < 0.3) return 'cone';
+  if (r < 0.58) return 'barrier';
   return 'car';
+}
+
+function pickPickup(hasShield: boolean): PickupKind {
+  'worklet';
+  const r = Math.random();
+  if (r < 0.35) return 'nitro';
+  if (r < 0.65 && !hasShield) return 'shield';
+  return 'bonus';
+}
+
+/** Free slot of the given kind, starting at a random index so every variant gets used. */
+function findSlot(arr: ObstacleSlot[], kind: ObstacleKind, allowOther: boolean): number {
+  'worklet';
+  const offset = Math.floor(Math.random() * arr.length);
+  for (let k = 0; k < arr.length; k++) {
+    const i = (offset + k) % arr.length;
+    if (!arr[i].active && arr[i].kind === kind) return i;
+  }
+  if (!allowOther) return -1;
+  for (let i = 0; i < arr.length; i++) {
+    if (!arr[i].active && !isPickup(arr[i].kind)) return i;
+  }
+  return -1;
+}
+
+/** Activates a slot; returns the extra spacing the next row needs. */
+function placeSlot(o: ObstacleSlot, lane: number, y: number): number {
+  'worklet';
+  o.active = true;
+  o.lane = lane;
+  o.laneF = lane;
+  o.y = y;
+  o.signalT = 0;
+  o.signalDir = 0;
+  o.laneChanged = false;
+  o.speedF = o.kind === 'car' ? TRAFFIC_MIN_SPEED_F + Math.random() * (1 - TRAFFIC_MIN_SPEED_F) : 1;
+  // A slow car drifts back towards the next row; reserve room for that.
+  return (1 - o.speedF) * 900;
 }
 
 /** What the player ran into this frame. */
@@ -109,19 +217,24 @@ const HIT_NONE = 0;
 const HIT_CRASH = 1;
 const HIT_WORKS = 2;
 const HIT_OIL = 3;
+const HIT_SHIELD = 4;
 
-/** Sound cues the engine emits; the screen maps them to actual audio. */
-export type GameSound = 'crash' | 'skid' | 'jump' | 'swish' | 'start' | 'gameover';
+const PICK_NONE = 0;
+const PICK_NITRO = 1;
+const PICK_SHIELD = 2;
+const PICK_BONUS = 3;
 
-export function useGameEngine(layout: GameLayout, onSound?: (sound: GameSound) => void) {
+export function useGameEngine(layout: GameLayout, onEvent?: GameEventHandler) {
   // Worklets need a stable JS function to call back into; it forwards to the latest handler.
-  const soundRef = useRef(onSound);
-  soundRef.current = onSound;
-  const emitSound = useCallback((sound: GameSound) => soundRef.current?.(sound), []);
+  const eventRef = useRef(onEvent);
+  useEffect(() => {
+    eventRef.current = onEvent;
+  }, [onEvent]);
+  const emit = useCallback((type: GameEventType, value: number) => eventRef.current?.(type, value), []);
 
   const layoutSV = useSharedValue(layout);
   useEffect(() => {
-    layoutSV.value = layout;
+    layoutSV.set(layout);
   }, [layout, layoutSV]);
 
   const status = useSharedValue<number>(GameStatus.Ready);
@@ -129,10 +242,20 @@ export function useGameEngine(layout: GameLayout, onSound?: (sound: GameSound) =
   const playerX = useSharedValue(1);
   const policeX = useSharedValue(1);
   const policeGap = useSharedValue(1);
+  const policeVis = useSharedValue(1);
+  const sirenPhase = useSharedValue(0);
   const jumpT = useSharedValue(0);
   const jumpCd = useSharedValue(0);
   const invulnT = useSharedValue(0);
   const slowT = useSharedValue(0);
+  const brakeT = useSharedValue(0);
+  const brakeCd = useSharedValue(0);
+  const nitroT = useSharedValue(0);
+  const shield = useSharedValue(0);
+  const cleanT = useSharedValue(0);
+  const cleanBonusT = useSharedValue(0);
+  const level = useSharedValue(1);
+  const dangerArmed = useSharedValue(true);
   const distance = useSharedValue(0);
   const roadOffset = useSharedValue(0);
   const elapsed = useSharedValue(0);
@@ -144,9 +267,11 @@ export function useGameEngine(layout: GameLayout, onSound?: (sound: GameSound) =
   const hitAge = useSharedValue(99);
   const hitX = useSharedValue(0);
   const hitY = useSharedValue(0);
-  /** Set inside obstacles.modify(); a local variable would not survive the worklet closure copy. */
+  // Set inside obstacles.modify(); a local variable would not survive the worklet closure copy.
   const hitKind = useSharedValue(HIT_NONE);
-  const rowHeight = useSharedValue(0);
+  const pickKind = useSharedValue(PICK_NONE);
+  const smashed = useSharedValue(0);
+  const rowSpace = useSharedValue(0);
   const skidT = useSharedValue(0);
   const spinDir = useSharedValue(1);
   const obstacles = useSharedValue<ObstacleSlot[]>(createObstaclePool());
@@ -166,7 +291,7 @@ export function useGameEngine(layout: GameLayout, onSound?: (sound: GameSound) =
     }
     setResult({ distance: distanceM, maxKmh, newBest });
     setPhase('over');
-    soundRef.current?.('gameover');
+    eventRef.current?.('gameover', distanceM);
   }, []);
 
   useFrameCallback((frame) => {
@@ -175,6 +300,8 @@ export function useGameEngine(layout: GameLayout, onSound?: (sound: GameSound) =
     elapsed.value += dt;
     hitAge.value += dt;
     shakeT.value = Math.max(0, shakeT.value - dt);
+    // The siren keeps flashing on the ready and game-over screens too.
+    sirenPhase.value += dt * (2.2 + 3 * (1 - policeVis.value));
     if (status.value !== GameStatus.Running) return;
 
     const L = layoutSV.value;
@@ -185,62 +312,104 @@ export function useGameEngine(layout: GameLayout, onSound?: (sound: GameSound) =
     invulnT.value = Math.max(0, invulnT.value - dt);
     slowT.value = Math.max(0, slowT.value - dt);
     skidT.value = Math.max(0, skidT.value - dt);
+    brakeT.value = Math.max(0, brakeT.value - dt);
+    brakeCd.value = Math.max(0, brakeCd.value - dt);
+    nitroT.value = Math.max(0, nitroT.value - dt);
 
-    // Speed ramps up with distance; a crash slows the getaway car briefly.
-    const target = Math.min(MAX_SPEED, BASE_SPEED + distance.value * SPEED_PER_METER);
-    const speed = slowT.value > 0 ? target * HIT_SLOWDOWN : target;
-    speedSV.value = speed;
+    // Difficulty level.
+    const lvl = Math.min(MAX_LEVEL, 1 + Math.floor(distance.value / LEVEL_METERS));
+    if (lvl > level.value) {
+      level.value = lvl;
+      scheduleOnRN(emit, 'levelUp', lvl);
+    }
+
+    // Speed ramps up with distance; crashes and brakes slow down, nitro boosts.
+    // The actual speed eases towards the target so every change reads smoothly.
+    const base = Math.min(MAX_SPEED, BASE_SPEED + distance.value * SPEED_PER_METER);
+    let factor = 1;
+    if (slowT.value > 0) factor *= HIT_SLOWDOWN;
+    if (brakeT.value > 0) factor *= BRAKE_FACTOR;
+    if (nitroT.value > 0) factor *= NITRO_BOOST;
+    const target = base * factor;
+    const rate = target < speedSV.value ? 9 : 2.5;
+    speedSV.value += (target - speedSV.value) * Math.min(1, dt * rate);
+    const speed = speedSV.value;
     if (speed > maxSpeed.value) maxSpeed.value = speed;
     const dy = speed * dt;
     roadOffset.value += dy;
     distance.value += dy / PX_PER_METER;
 
-    // Police follows the player's lane with a little lag and slowly drops back.
-    policeX.value += (playerX.value - policeX.value) * Math.min(1, dt * 3.5);
-    policeGap.value = Math.min(1, policeGap.value + GAP_RECOVERY_PER_SEC * dt);
+    // Chase: the police creeps closer all the time; clean driving pushes it back.
+    cleanT.value += dt;
+    cleanBonusT.value += dt;
+    let gapRate =
+      (cleanT.value > CLEAN_AFTER_SEC ? GAP_CLEAN_RECOVERY_PER_SEC : GAP_RECOVERY_PER_SEC) -
+      (POLICE_CREEP_BASE + POLICE_CREEP_PER_LEVEL * (level.value - 1));
+    if (nitroT.value > 0) gapRate += 0.08;
+    policeGap.value = Math.min(1, policeGap.value + gapRate * dt);
+    if (cleanBonusT.value >= CLEAN_BONUS_SEC) {
+      cleanBonusT.value = 0;
+      policeGap.value = Math.min(1, policeGap.value + CLEAN_BONUS_GAP);
+      scheduleOnRN(emit, 'clean', 0);
+    }
+    policeVis.value += (policeGap.value - policeVis.value) * Math.min(1, dt * 2.4);
+    // Closer police reacts faster to the player's lane changes.
+    policeX.value += (playerX.value - policeX.value) * Math.min(1, dt * (2.5 + (1 - policeVis.value) * 4));
 
     nextSpawn.value -= dy;
     const shouldSpawn = nextSpawn.value <= 0;
     hitKind.value = HIT_NONE;
+    pickKind.value = PICK_NONE;
+    smashed.value = 0;
+    const distM = distance.value;
+    const curLevel = level.value;
+    const hasShield = shield.value > 0;
+    const nitroOn = nitroT.value > 0;
 
     obstacles.modify((arr) => {
       'worklet';
       if (shouldSpawn) {
-        const rows =
-          distance.value > DOUBLE_ROW_AFTER_M && Math.random() < DOUBLE_ROW_CHANCE ? 2 : 1;
+        rowSpace.value = 0;
         const freeLane = Math.floor(Math.random() * LANE_COUNT);
-        let placed = 0;
-        rowHeight.value = 0;
-        for (let l = 0; l < LANE_COUNT && placed < rows; l++) {
-          // Always leave at least one lane open.
-          const candidate = (freeLane + 1 + l) % LANE_COUNT;
-          if (candidate === freeLane) continue;
-          const kind = pickKind(distance.value);
-          // Start the search at a random slot so every traffic variant gets used.
-          let slot = -1;
-          const offset = Math.floor(Math.random() * arr.length);
-          for (let k = 0; k < arr.length; k++) {
-            const i = (offset + k) % arr.length;
-            if (!arr[i].active && arr[i].kind === kind) {
-              slot = i;
-              break;
+        const y0 = -L.carH * 2 - 20;
+        const pattern = Math.random();
+        if (curLevel >= 2 && pattern < 0.14) {
+          // Lane closure: a line of cones, sometimes with a car alongside.
+          const coneLane = (freeLane + 1 + Math.floor(Math.random() * 2)) % LANE_COUNT;
+          const step = L.carH * 0.75;
+          for (let c = 0; c < 3; c++) {
+            const i = findSlot(arr, 'cone', false);
+            if (i === -1) break;
+            placeSlot(arr[i], coneLane, y0 - c * step);
+          }
+          rowSpace.value = step * 2 + L.carH * 0.5;
+          if (Math.random() < 0.5) {
+            const carLane = 3 - freeLane - coneLane;
+            const i = findSlot(arr, 'car', false);
+            if (i !== -1) {
+              rowSpace.value += placeSlot(arr[i], carLane, y0 - step);
             }
           }
-          if (slot === -1) {
-            for (let i = 0; i < arr.length; i++) {
-              if (!arr[i].active) {
-                slot = i;
-                break;
-              }
-            }
+        } else {
+          const doubleChance = Math.min(0.65, 0.3 + 0.05 * curLevel);
+          const rows = distM > DOUBLE_ROW_AFTER_M && Math.random() < doubleChance ? 2 : 1;
+          let placed = 0;
+          for (let l = 0; l < LANE_COUNT && placed < rows; l++) {
+            // Always leave at least one lane open.
+            const candidate = (freeLane + 1 + l) % LANE_COUNT;
+            if (candidate === freeLane) continue;
+            const i = findSlot(arr, pickHazard(distM, curLevel), true);
+            if (i === -1) break;
+            const size = obstacleSize(arr[i].kind, L);
+            const extra = placeSlot(arr[i], candidate, -size.h - 20 - Math.random() * 30);
+            rowSpace.value = Math.max(rowSpace.value, size.h - L.carH + extra);
+            placed++;
           }
-          if (slot === -1) break;
-          const size = obstacleSize(arr[slot].kind, L);
-          arr[slot].active = true;
-          arr[slot].lane = candidate;
-          arr[slot].y = -size.h - 20 - Math.random() * 30;
-          rowHeight.value = Math.max(rowHeight.value, size.h);
-          placed++;
+        }
+        // Power-ups sit in the open lane, as a reward for taking it.
+        if (distM > PICKUP_AFTER_M && Math.random() < PICKUP_CHANCE) {
+          const i = findSlot(arr, pickPickup(hasShield), false);
+          if (i !== -1) placeSlot(arr[i], freeLane, y0 + L.carH * 0.6);
         }
       }
 
@@ -251,50 +420,165 @@ export function useGameEngine(layout: GameLayout, onSound?: (sound: GameSound) =
       const pTop = L.playerY + pad;
       const pBottom = L.playerY + L.carH - pad;
       const canCollide = jumpT.value <= 0 && invulnT.value <= 0 && skidT.value <= 0;
+      const laneChangeChance = curLevel >= 2 ? TRAFFIC_LANE_CHANGE_CHANCE * (0.6 + curLevel * 0.1) : 0;
 
       for (let i = 0; i < arr.length; i++) {
         const o = arr[i];
         if (!o.active) continue;
-        o.y += dy;
+        o.y += dy * o.speedF;
         if (o.y > L.height + 40) {
           o.active = false;
           continue;
         }
-        if (!canCollide || hitKind.value !== HIT_NONE) continue;
+
+        // Traffic: signal, then change lane (only well ahead of the player).
+        if (o.kind === 'car') {
+          if (o.signalDir !== 0) {
+            if (o.signalT > 0) {
+              o.signalT -= dt;
+              if (o.signalT <= 0) {
+                o.signalT = 0;
+                o.lane += o.signalDir;
+              }
+            } else {
+              const d = o.lane - o.laneF;
+              const stepF = dt * 1.7;
+              if (Math.abs(d) <= stepF) {
+                o.laneF = o.lane;
+                o.signalDir = 0;
+              } else {
+                o.laneF += Math.sign(d) * stepF;
+              }
+            }
+          } else if (
+            !o.laneChanged &&
+            o.y > -L.carH * 0.5 &&
+            o.y < L.height * 0.22 &&
+            Math.random() < laneChangeChance * dt
+          ) {
+            let dir = Math.random() < 0.5 ? -1 : 1;
+            if (o.lane + dir < 0 || o.lane + dir > LANE_COUNT - 1) dir = -dir;
+            const to = o.lane + dir;
+            // Only into a lane with nothing nearby, so the open lane of every row survives.
+            let clear = true;
+            for (let j = 0; j < arr.length; j++) {
+              const q = arr[j];
+              if (j === i || !q.active) continue;
+              if (q.lane !== to && Math.round(q.laneF) !== to) continue;
+              if (q.y > o.y - L.carH * 2.4 && q.y < o.y + L.carH * 3.4) {
+                clear = false;
+                break;
+              }
+            }
+            o.laneChanged = true;
+            if (clear) {
+              o.signalDir = dir;
+              o.signalT = LANE_SIGNAL_SEC;
+            }
+          }
+        }
+      }
+
+      // A car that is about to hit whatever is ahead of it in its lane brakes to match it.
+      for (let i = 0; i < arr.length; i++) {
+        const b = arr[i];
+        if (!b.active || b.kind !== 'car') continue;
+        for (let j = 0; j < arr.length; j++) {
+          const a = arr[j];
+          if (j === i || !a.active || a.lane !== b.lane || a.y >= b.y) continue;
+          const ha = obstacleSize(a.kind, L).h;
+          const margin = L.carH * 0.35;
+          if (a.y + ha + margin > b.y) {
+            if (a.speedF > b.speedF) b.speedF = a.speedF;
+            a.y = Math.min(a.y, b.y - ha - margin);
+          }
+        }
+      }
+
+      for (let i = 0; i < arr.length; i++) {
+        const o = arr[i];
+        if (!o.active) continue;
         const size = obstacleSize(o.kind, L);
-        const ox = L.roadLeft + (o.lane + 0.5) * L.laneW;
+        const ox = L.roadLeft + (o.laneF + 0.5) * L.laneW;
         const oLeft = ox - size.w / 2;
         const oRight = ox + size.w / 2;
-        if (pRight > oLeft && pLeft < oRight && pBottom > o.y && pTop < o.y + size.h) {
-          if (o.kind === 'oil') {
-            // The slick stays on the road; the skid makes the car immune for a moment.
-            hitKind.value = HIT_OIL;
-            continue;
-          }
+        if (!(pRight > oLeft && pLeft < oRight && pBottom > o.y && pTop < o.y + size.h)) continue;
+
+        if (isPickup(o.kind)) {
           o.active = false;
-          hitKind.value = o.kind === 'works' ? HIT_WORKS : HIT_CRASH;
-          hitX.value = (Math.max(pLeft, oLeft) + Math.min(pRight, oRight)) / 2;
-          hitY.value = Math.max(pTop, o.y);
+          pickKind.value = o.kind === 'nitro' ? PICK_NITRO : o.kind === 'shield' ? PICK_SHIELD : PICK_BONUS;
+          continue;
         }
+        if (nitroOn) {
+          // Nitro ploughs through everything except oil, which it simply skims over.
+          if (o.kind !== 'oil') {
+            o.active = false;
+            smashed.value = 1;
+            hitX.value = ox;
+            hitY.value = Math.max(pTop, o.y);
+          }
+          continue;
+        }
+        if (!canCollide || hitKind.value !== HIT_NONE) continue;
+        hitX.value = (Math.max(pLeft, oLeft) + Math.min(pRight, oRight)) / 2;
+        hitY.value = Math.max(pTop, o.y);
+        if (hasShield) {
+          if (o.kind !== 'oil') o.active = false;
+          hitKind.value = HIT_SHIELD;
+          continue;
+        }
+        if (o.kind === 'oil') {
+          // The slick stays on the road; the skid makes the car immune for a moment.
+          hitKind.value = HIT_OIL;
+          continue;
+        }
+        o.active = false;
+        hitKind.value = o.kind === 'works' ? HIT_WORKS : HIT_CRASH;
       }
       return arr;
     });
 
     if (shouldSpawn) {
       const L2 = layoutSV.value;
-      // Long obstacles (road works) push the next row further back so a lane stays reachable.
-      nextSpawn.value =
-        L2.carH * 2.2 + 120 + Math.random() * 200 + Math.max(0, rowHeight.value - L2.carH);
+      // Long obstacles and slow traffic push the next row further back so a lane stays reachable.
+      nextSpawn.value = L2.carH * 2.2 + 120 + Math.random() * 200 + Math.max(0, rowSpace.value);
+    }
+
+    // Power-ups.
+    const picked = pickKind.value;
+    if (picked === PICK_NITRO) {
+      nitroT.value = NITRO_SEC;
+      policeGap.value = Math.min(1, policeGap.value + NITRO_GAP_BONUS);
+      shakeT.value = Math.max(shakeT.value, 0.12);
+      scheduleOnRN(emit, 'nitro', 0);
+    } else if (picked === PICK_SHIELD) {
+      shield.value = 1;
+      scheduleOnRN(emit, 'shield', 0);
+    } else if (picked === PICK_BONUS) {
+      distance.value += BONUS_METERS;
+      scheduleOnRN(emit, 'bonus', BONUS_METERS);
+    }
+    if (smashed.value) {
+      hitAge.value = 0;
+      shakeT.value = Math.max(shakeT.value, 0.2);
+      scheduleOnRN(emit, 'smash', 0);
     }
 
     const kindHit = hitKind.value;
-    const hit = kindHit !== HIT_NONE;
-    if (kindHit === HIT_OIL) {
-      scheduleOnRN(emitSound, 'skid');
+    const kmhLost = Math.round(((speed * (1 - HIT_SLOWDOWN)) / PX_PER_METER) * 3.6);
+    if (kindHit === HIT_SHIELD) {
+      shield.value = 0;
+      invulnT.value = SHIELD_INVULNERABLE_SEC;
+      hitAge.value = 0;
+      shakeT.value = 0.2;
+      scheduleOnRN(emit, 'shieldBreak', 0);
+    } else if (kindHit === HIT_OIL) {
       policeGap.value -= OIL_GAP_PENALTY;
       skidT.value = SKID_SEC;
       slowT.value = SKID_SLOW_SEC;
-      shakeT.value = 0.15;
+      shakeT.value = 0.2;
+      cleanT.value = 0;
+      cleanBonusT.value = 0;
       let dir = Math.random() < 0.5 ? -1 : 1;
       if (lane.value + dir < 0 || lane.value + dir > LANE_COUNT - 1) dir = -dir;
       spinDir.value = dir;
@@ -303,28 +587,39 @@ export function useGameEngine(layout: GameLayout, onSound?: (sound: GameSound) =
         duration: SKID_SEC * 600,
         easing: Easing.inOut(Easing.quad),
       });
-    } else if (hit) {
-      scheduleOnRN(emitSound, 'crash');
-      policeGap.value -= kindHit === HIT_WORKS ? WORKS_GAP_PENALTY : HIT_GAP_PENALTY;
+      scheduleOnRN(emit, 'skid', 0);
+    } else if (kindHit === HIT_CRASH || kindHit === HIT_WORKS) {
+      const works = kindHit === HIT_WORKS;
+      policeGap.value -= works ? WORKS_GAP_PENALTY : HIT_GAP_PENALTY;
       invulnT.value = HIT_INVULNERABLE_SEC;
       slowT.value = HIT_SLOW_SEC;
-      shakeT.value = kindHit === HIT_WORKS ? 0.55 : 0.4;
+      shakeT.value = works ? 0.6 : 0.45;
       hitAge.value = 0;
+      cleanT.value = 0;
+      cleanBonusT.value = 0;
+      scheduleOnRN(emit, works ? 'works' : 'crash', kmhLost);
     }
-    if (hit) {
-      if (policeGap.value <= 0) {
-        policeGap.value = 0;
-        status.value = GameStatus.Over;
-        scheduleOnRN(
-          onGameOver,
-          Math.floor(distance.value),
-          Math.round((maxSpeed.value / PX_PER_METER) * 3.6),
-        );
-      }
+
+    if (policeGap.value < 0.3 && dangerArmed.value && policeGap.value > 0) {
+      dangerArmed.value = false;
+      scheduleOnRN(emit, 'danger', 0);
+    } else if (policeGap.value > 0.5) {
+      dangerArmed.value = true;
+    }
+
+    const over = policeGap.value <= 0;
+    if (over) {
+      policeGap.value = 0;
+      status.value = GameStatus.Over;
+      scheduleOnRN(
+        onGameOver,
+        Math.floor(distance.value),
+        Math.round((maxSpeed.value / PX_PER_METER) * 3.6),
+      );
     }
 
     hudTimer.value += dt;
-    if (hudTimer.value >= HUD_INTERVAL_SEC || hit) {
+    if (hudTimer.value >= HUD_INTERVAL_SEC || kindHit !== HIT_NONE || picked !== PICK_NONE || over) {
       hudTimer.value = 0;
       scheduleOnRN(setHud, {
         distance: Math.floor(distance.value),
@@ -332,6 +627,10 @@ export function useGameEngine(layout: GameLayout, onSound?: (sound: GameSound) =
         pressure: 1 - policeGap.value,
         jumpReady: jumpCd.value <= 0,
         jumpCharge: 1 - jumpCd.value / JUMP_COOLDOWN,
+        level: level.value,
+        shield: shield.value > 0,
+        nitro: nitroT.value / NITRO_SEC,
+        brakeReady: brakeCd.value <= 0,
       });
     }
   });
@@ -341,58 +640,78 @@ export function useGameEngine(layout: GameLayout, onSound?: (sound: GameSound) =
     if (status.value !== GameStatus.Running || skidT.value > 0) return;
     const next = Math.max(0, Math.min(LANE_COUNT - 1, lane.value + dir));
     if (next === lane.value) return;
-    lane.value = next;
-    scheduleOnRN(emitSound, 'swish');
-    playerX.value = withTiming(next, {
+    lane.set(next);
+    scheduleOnRN(emit, 'swish', 0);
+    playerX.set(withTiming(next, {
       duration: LANE_CHANGE_MS,
       easing: Easing.out(Easing.cubic),
-    });
+    }));
   };
 
   const jump = () => {
     'worklet';
     if (status.value !== GameStatus.Running || skidT.value > 0) return;
     if (jumpCd.value > 0 || jumpT.value > 0) return;
-    jumpT.value = JUMP_DURATION;
-    scheduleOnRN(emitSound, 'jump');
-    jumpCd.value = JUMP_COOLDOWN;
+    jumpT.set(JUMP_DURATION);
+    jumpCd.set(JUMP_COOLDOWN);
+    scheduleOnRN(emit, 'jump', 0);
+  };
+
+  const brake = () => {
+    'worklet';
+    if (status.value !== GameStatus.Running || skidT.value > 0) return;
+    if (brakeCd.value > 0 || nitroT.value > 0) return;
+    brakeT.set(BRAKE_SEC);
+    brakeCd.set(BRAKE_COOLDOWN);
+    policeGap.set(Math.max(0.02, policeGap.value - BRAKE_GAP_PENALTY));
+    scheduleOnRN(emit, 'brake', 0);
   };
 
   const start = () => {
     'worklet';
     if (status.value !== GameStatus.Ready) return;
-    status.value = GameStatus.Running;
-    scheduleOnRN(emitSound, 'start');
+    status.set(GameStatus.Running);
+    scheduleOnRN(emit, 'start', 0);
     scheduleOnRN(onStarted);
   };
 
   const restart = useCallback(() => {
     // Keep the loop paused while values are reset, then resume.
-    status.value = GameStatus.Over;
-    lane.value = 1;
-    playerX.value = 1;
-    policeX.value = 1;
-    policeGap.value = 1;
-    jumpT.value = 0;
-    jumpCd.value = 0;
-    invulnT.value = 0;
-    slowT.value = 0;
-    distance.value = 0;
-    roadOffset.value = 0;
-    nextSpawn.value = FIRST_SPAWN_PX;
-    hudTimer.value = 0;
-    speedSV.value = BASE_SPEED;
-    maxSpeed.value = BASE_SPEED;
-    shakeT.value = 0;
-    hitAge.value = 99;
-    skidT.value = 0;
-    obstacles.value = createObstaclePool();
+    status.set(GameStatus.Over);
+    lane.set(1);
+    playerX.set(1);
+    policeX.set(1);
+    policeGap.set(1);
+    policeVis.set(1);
+    jumpT.set(0);
+    jumpCd.set(0);
+    invulnT.set(0);
+    slowT.set(0);
+    brakeT.set(0);
+    brakeCd.set(0);
+    nitroT.set(0);
+    shield.set(0);
+    cleanT.set(0);
+    cleanBonusT.set(0);
+    level.set(1);
+    dangerArmed.set(true);
+    distance.set(0);
+    roadOffset.set(0);
+    nextSpawn.set(FIRST_SPAWN_PX);
+    hudTimer.set(0);
+    speedSV.set(BASE_SPEED);
+    maxSpeed.set(BASE_SPEED);
+    shakeT.set(0);
+    hitAge.set(99);
+    skidT.set(0);
+    obstacles.set(createObstaclePool());
     setHud(INITIAL_HUD);
     setPhase('running');
-    soundRef.current?.('start');
-    status.value = GameStatus.Running;
+    eventRef.current?.('start', 0);
+    status.set(GameStatus.Running);
   }, [
-    status, lane, playerX, policeX, policeGap, jumpT, jumpCd, invulnT, slowT,
+    status, lane, playerX, policeX, policeGap, policeVis, jumpT, jumpCd, invulnT, slowT,
+    brakeT, brakeCd, nitroT, shield, cleanT, cleanBonusT, level, dangerArmed,
     distance, roadOffset, nextSpawn, hudTimer, obstacles, speedSV, maxSpeed, shakeT, hitAge, skidT,
   ]);
 
@@ -403,6 +722,8 @@ export function useGameEngine(layout: GameLayout, onSound?: (sound: GameSound) =
     playerX,
     policeX,
     policeGap,
+    policeVis,
+    sirenPhase,
     jumpT,
     invulnT,
     speed: speedSV,
@@ -412,12 +733,15 @@ export function useGameEngine(layout: GameLayout, onSound?: (sound: GameSound) =
     hitY,
     skidT,
     spinDir,
+    nitroT,
+    shield,
+    brakeT,
     roadOffset,
     elapsed,
     obstacles,
   };
 
-  const controls: GameControls = { moveLane, jump, start, restart };
+  const controls: GameControls = { moveLane, jump, brake, start, restart };
 
   return { shared, controls, hud, phase, result, best };
 }

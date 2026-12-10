@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Animated, {
   Easing,
   FadeIn,
@@ -73,21 +73,36 @@ function Hint({ icon, text }: { icon: string; text: string }) {
 
 /** Start screen; touches pass through to the gesture layer underneath. */
 export function ReadyOverlay({ best }: { best: number }) {
+  const top = useTitleSize(7, 56);
+  const bottom = useTitleSize(8, 50);
   return (
     <View style={[StyleSheet.absoluteFill, styles.center]} pointerEvents="none">
       <Backdrop />
       <Animated.View entering={FadeIn.duration(500)} style={styles.logo}>
-        <Text style={styles.logoTop}>HIGHWAY</Text>
-        <SirenBar width={220} />
-        <Text style={styles.logoBottom}>BREAKOUT</Text>
+        <Text
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          style={[styles.logoTop, { fontSize: top.fontSize, maxWidth: top.box }]}
+        >
+          HIGHWAY
+        </Text>
+        <SirenBar width={Math.min(220, top.box)} />
+        <Text
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          style={[styles.logoBottom, { fontSize: bottom.fontSize, maxWidth: bottom.box }]}
+        >
+          BREAKOUT
+        </Text>
         <Text style={styles.tagline}>Uciekaj. Nie daj się złapać.</Text>
       </Animated.View>
 
       <View style={styles.hints}>
         <Hint icon="⇆" text="Przesuń w bok, aby zmienić pas" />
         <Hint icon="↑" text="Przesuń w górę lub stuknij, aby przeskoczyć" />
-        <Hint icon="!" text="Każde uderzenie przybliża radiowóz" />
-        <Hint icon="≈" text="Plama oleju wpycha cię w poślizg na sąsiedni pas" />
+        <Hint icon="↓" text="Przesuń w dół, aby przyhamować" />
+        <Hint icon="!" text="Uderzenia i olej przybliżają radiowóz, czysta jazda go oddala" />
+        <Hint icon="★" text="Zbieraj NITRO, TARCZĘ i BONUS na wolnym pasie" />
       </View>
 
       <Pulse>
@@ -98,16 +113,40 @@ export function ReadyOverlay({ best }: { best: number }) {
   );
 }
 
+/**
+ * Big headline sized from the screen width so it never wraps on narrow phones;
+ * adjustsFontSizeToFit shrinks it further if a font still renders wider.
+ */
+function useTitleSize(chars: number, max: number) {
+  const { width } = useWindowDimensions();
+  const box = Math.max(200, width - 56);
+  // Heavy italic capitals are roughly 0.78em wide each, including letter spacing.
+  return { box, fontSize: Math.min(max, Math.floor(box / (chars * 0.78))) };
+}
+
 function FlashingTitle({ text }: { text: string }) {
+  const { box, fontSize } = useTitleSize(text.length, 58);
   const t = useSharedValue(0);
   useEffect(() => {
     t.value = withRepeat(withTiming(1, { duration: 700, easing: Easing.linear }), -1, false);
   }, [t]);
   const blue = useAnimatedStyle(() => ({ opacity: t.value < 0.5 ? 0 : 1 }));
   return (
-    <View>
-      <Text style={[styles.caught, styles.caughtRed]}>{text}</Text>
-      <Animated.Text style={[styles.caught, styles.caughtBlue, StyleSheet.absoluteFill, blue]}>
+    <View style={{ width: box }}>
+      <Text
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.5}
+        style={[styles.caught, styles.caughtRed, { fontSize }]}
+      >
+        {text}
+      </Text>
+      <Animated.Text
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.5}
+        style={[styles.caught, styles.caughtBlue, { fontSize }, StyleSheet.absoluteFill, blue]}
+      >
         {text}
       </Animated.Text>
     </View>
@@ -192,10 +231,10 @@ const styles = StyleSheet.create({
   sirenRed: { backgroundColor: '#ff1f3d' },
   sirenBlue: { backgroundColor: '#2f6bff' },
   hints: {
-    marginTop: 34,
-    marginBottom: 30,
+    marginTop: 24,
+    marginBottom: 22,
     padding: 16,
-    gap: 12,
+    gap: 9,
     borderRadius: 18,
     backgroundColor: 'rgba(15,23,42,0.8)',
     borderWidth: 1,
@@ -217,7 +256,8 @@ const styles = StyleSheet.create({
   hintText: { flex: 1, color: '#e2e8f0', fontSize: 14, lineHeight: 19 },
   cta: { color: '#f8fafc', fontSize: 20, fontWeight: '900', fontStyle: 'italic', letterSpacing: 2 },
   bestSmall: { color: '#94a3b8', fontSize: 13, marginTop: 14 },
-  caught: { fontSize: 58, fontWeight: '900', fontStyle: 'italic', letterSpacing: 2, textAlign: 'center' },
+  // Small side padding keeps the italic overhang of the last glyph from being clipped.
+  caught: { fontWeight: '900', fontStyle: 'italic', letterSpacing: 2, textAlign: 'center', paddingHorizontal: 6 },
   caughtRed: { color: '#ff3b55', textShadowColor: 'rgba(255,31,61,0.9)', textShadowRadius: 20 },
   caughtBlue: { color: '#5b8cff', textShadowColor: 'rgba(47,107,255,0.9)', textShadowRadius: 20 },
   subtitle: { color: '#94a3b8', fontSize: 15, marginTop: 2, letterSpacing: 1 },

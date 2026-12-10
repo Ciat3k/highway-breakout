@@ -1,12 +1,25 @@
-export type ObstacleKind = 'cone' | 'barrier' | 'car' | 'oil' | 'works';
+export type HazardKind = 'cone' | 'barrier' | 'car' | 'oil' | 'works';
+export type PickupKind = 'nitro' | 'shield' | 'bonus';
+export type ObstacleKind = HazardKind | PickupKind;
 
 /** One reusable obstacle in the fixed-size pool simulated on the UI thread. */
 export interface ObstacleSlot {
   kind: ObstacleKind;
   active: boolean;
+  /** Lane the object occupies (or is moving into). */
   lane: number;
+  /** Lane position used for drawing and collisions; follows `lane` during a lane change. */
+  laneF: number;
   /** Top edge in screen pixels. */
   y: number;
+  /** Fraction of the road speed the object scrolls at (traffic is a bit slower than 1). */
+  speedF: number;
+  /** Seconds left of the turn signal before a traffic car changes lane. */
+  signalT: number;
+  /** -1/+1 while signalling or changing lane, 0 otherwise. */
+  signalDir: number;
+  /** A car changes lane at most once. */
+  laneChanged: boolean;
 }
 
 export const GameStatus = {
@@ -41,6 +54,12 @@ export interface HudState {
   jumpReady: boolean;
   /** 0 = jump just used, 1 = ready. */
   jumpCharge: number;
+  /** Chase level, rises every few hundred metres. */
+  level: number;
+  shield: boolean;
+  /** Remaining nitro fraction (0 = off). */
+  nitro: number;
+  brakeReady: boolean;
 }
 
 export interface RunResult {

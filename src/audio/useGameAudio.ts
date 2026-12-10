@@ -5,7 +5,20 @@ import { BASE_SPEED, MAX_SPEED, PX_PER_METER } from '../game/constants';
 import type { GamePhase, HudState } from '../game/types';
 
 /** One-shot effects the game can trigger. */
-export type SoundEffect = 'crash' | 'skid' | 'jump' | 'swish' | 'start' | 'gameover' | 'click';
+export type SoundEffect =
+  | 'crash'
+  | 'skid'
+  | 'jump'
+  | 'swish'
+  | 'start'
+  | 'gameover'
+  | 'click'
+  | 'pickup'
+  | 'nitro'
+  | 'shield'
+  | 'shieldbreak'
+  | 'levelup'
+  | 'brake';
 
 const EFFECTS: Record<SoundEffect, { source: number; volume: number; voices: number }> = {
   crash: { source: require('../../assets/sounds/crash.wav'), volume: 1, voices: 2 },
@@ -15,6 +28,12 @@ const EFFECTS: Record<SoundEffect, { source: number; volume: number; voices: num
   start: { source: require('../../assets/sounds/start.wav'), volume: 0.8, voices: 1 },
   gameover: { source: require('../../assets/sounds/gameover.wav'), volume: 0.85, voices: 1 },
   click: { source: require('../../assets/sounds/click.wav'), volume: 0.6, voices: 1 },
+  pickup: { source: require('../../assets/sounds/pickup.wav'), volume: 0.7, voices: 2 },
+  nitro: { source: require('../../assets/sounds/nitro.wav'), volume: 0.9, voices: 1 },
+  shield: { source: require('../../assets/sounds/shield.wav'), volume: 0.7, voices: 1 },
+  shieldbreak: { source: require('../../assets/sounds/shieldbreak.wav'), volume: 0.9, voices: 1 },
+  levelup: { source: require('../../assets/sounds/levelup.wav'), volume: 0.75, voices: 1 },
+  brake: { source: require('../../assets/sounds/brake.wav'), volume: 0.7, voices: 1 },
 };
 
 const ENGINE_SOURCE = require('../../assets/sounds/engine.wav');
@@ -75,7 +94,9 @@ interface GameAudioOptions {
 export function useGameAudio({ phase, hud, muted }: GameAudioOptions) {
   const players = useRef<Players | null>(null);
   const mutedRef = useRef(muted);
-  mutedRef.current = muted;
+  useEffect(() => {
+    mutedRef.current = muted;
+  }, [muted]);
 
   useEffect(() => {
     setAudioModeAsync({ playsInSilentMode: true, interruptionMode: 'mixWithOthers' }).catch(() => {});

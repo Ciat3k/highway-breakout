@@ -43,18 +43,18 @@ const EdgeGlow = memo(function EdgeGlow({
 });
 
 export function SirenWash({ game, layout }: EffectProps) {
-  const { policeGap, elapsed } = game;
+  const { policeVis, sirenPhase } = game;
   const w = layout.width * 0.32;
 
   const red = useAnimatedStyle(() => {
-    const danger = 1 - policeGap.value;
-    const t = (elapsed.value * 2.2) % 1;
+    const danger = 1 - policeVis.value;
+    const t = sirenPhase.value % 1;
     const on = t < 0.12 || (t > 0.2 && t < 0.32);
     return { opacity: (0.12 + danger * 0.88) * (on ? 1 : 0.15) };
   });
   const blue = useAnimatedStyle(() => {
-    const danger = 1 - policeGap.value;
-    const t = (elapsed.value * 2.2 + 0.5) % 1;
+    const danger = 1 - policeVis.value;
+    const t = (sirenPhase.value + 0.5) % 1;
     const on = t < 0.12 || (t > 0.2 && t < 0.32);
     return { opacity: (0.12 + danger * 0.88) * (on ? 1 : 0.15) };
   });
@@ -81,13 +81,18 @@ const STREAKS = Array.from({ length: 10 }, (_, i) => ({
 }));
 
 function SpeedStreak({ game, layout, index }: EffectProps & { index: number }) {
-  const { roadOffset, speed } = game;
+  const { roadOffset, speed, nitroT } = game;
   const s = STREAKS[index];
   const span = layout.height + 200;
   const style = useAnimatedStyle(() => {
     const k = Math.max(0, Math.min(1, (speed.value - BASE_SPEED * 1.5) / (MAX_SPEED - BASE_SPEED * 1.5)));
+    const nitro = nitroT.value > 0;
     const y = ((roadOffset.value * 1.8 + s.phase * span) % span) - 150;
-    return { opacity: k * 0.45, transform: [{ translateY: y }] };
+    return {
+      opacity: nitro ? 0.75 : k * 0.45,
+      backgroundColor: nitro ? '#fdba74' : '#e2e8f0',
+      transform: [{ translateY: y }, { scaleY: nitro ? 1.8 : 1 }],
+    };
   });
   return (
     <Animated.View

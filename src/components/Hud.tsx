@@ -56,8 +56,37 @@ function Ring({
   );
 }
 
-/** Distance, speedometer, chase heat and jump readiness. */
-export function Hud({ hud, bottomInset }: { hud: HudState; bottomInset: number }) {
+function Chip({
+  label,
+  color,
+  dim = false,
+  fill,
+}: {
+  label: string;
+  color: string;
+  dim?: boolean;
+  /** Optional 0..1 bar under the label (cooldown or remaining time). */
+  fill?: number;
+}) {
+  return (
+    <View style={[styles.chip, { borderColor: dim ? 'rgba(100,116,139,0.5)' : color }]}>
+      <Text style={[styles.chipText, { color: dim ? '#64748b' : color }]}>{label}</Text>
+      {fill !== undefined && (
+        <View style={styles.chipTrack}>
+          <View
+            style={[
+              styles.chipFill,
+              { width: `${Math.round(Math.max(0, Math.min(1, fill)) * 100)}%`, backgroundColor: dim ? '#475569' : color },
+            ]}
+          />
+        </View>
+      )}
+    </View>
+  );
+}
+
+/** Distance, speedometer, chase heat, level and active power-ups. */
+export function Hud({ hud }: { hud: HudState }) {
   const speedFrac = (hud.kmh - MIN_KMH) / (MAX_KMH - MIN_KMH);
   const heat = Math.min(1, Math.max(0, hud.pressure));
   const litSegments = Math.ceil(heat * HEAT_SEGMENTS - 0.05);
@@ -92,6 +121,12 @@ export function Hud({ hud, bottomInset }: { hud: HudState; bottomInset: number }
               })}
             </View>
           </View>
+          <View style={styles.chips}>
+            <Chip label={`POZIOM ${hud.level}`} color="#f8fafc" />
+            <Chip label="SKOK" color="#22d3ee" dim={!hud.jumpReady} fill={hud.jumpCharge} />
+            {hud.shield && <Chip label="TARCZA" color="#38bdf8" />}
+            {hud.nitro > 0 && <Chip label="NITRO" color="#fb923c" fill={hud.nitro} />}
+          </View>
         </View>
 
         <View style={styles.gauge}>
@@ -103,17 +138,6 @@ export function Hud({ hud, bottomInset }: { hud: HudState; bottomInset: number }
         </View>
       </View>
 
-      <View style={[styles.jump, { bottom: bottomInset + 18 }]} pointerEvents="none">
-        <Ring
-          size={58}
-          stroke={5}
-          progress={hud.jumpCharge}
-          color={hud.jumpReady ? '#22d3ee' : '#64748b'}
-        />
-        <View style={styles.gaugeCenter}>
-          <Text style={[styles.jumpText, !hud.jumpReady && styles.jumpTextOff]}>SKOK</Text>
-        </View>
-      </View>
     </>
   );
 }
@@ -152,14 +176,15 @@ const styles = StyleSheet.create({
   gaugeCenter: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
   kmh: { color: '#f8fafc', fontSize: 24, fontWeight: '900', fontStyle: 'italic', fontVariant: ['tabular-nums'] },
   kmhUnit: { color: '#94a3b8', fontSize: 9, fontWeight: '800', letterSpacing: 1, marginTop: -2 },
-  jump: {
-    position: 'absolute',
-    right: 16,
-    width: 58,
-    height: 58,
-    borderRadius: 29,
-    backgroundColor: 'rgba(2,6,23,0.55)',
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 5, marginTop: 7 },
+  chip: {
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 7,
+    borderWidth: 1,
+    backgroundColor: 'rgba(2,6,23,0.6)',
   },
-  jumpText: { color: '#e0f2fe', fontSize: 11, fontWeight: '900', letterSpacing: 1 },
-  jumpTextOff: { color: '#64748b' },
+  chipText: { fontSize: 10, fontWeight: '900', letterSpacing: 1 },
+  chipTrack: { height: 2, marginTop: 2, borderRadius: 1, backgroundColor: 'rgba(100,116,139,0.35)' },
+  chipFill: { height: 2, borderRadius: 1 },
 });

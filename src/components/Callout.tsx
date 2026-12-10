@@ -1,0 +1,90 @@
+import { useEffect } from 'react';
+import { StyleSheet, Text } from 'react-native';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withDelay,
+  withSequence,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
+
+export interface CalloutData {
+  /** Changes for every new callout, so a repeat of the same text animates again. */
+  id: number;
+  text: string;
+  sub?: string;
+  color: string;
+  /** Level-ups and warnings get a larger banner that stays a little longer. */
+  big?: boolean;
+}
+
+/** Short banner in the middle of the road: pops in, holds, fades out. */
+export function Callout({ data, top }: { data: CalloutData | null; top: number }) {
+  const show = useSharedValue(0);
+  const pop = useSharedValue(0);
+
+  useEffect(() => {
+    if (!data) return;
+    const hold = data.big ? 1300 : 800;
+    pop.value = 0;
+    pop.value = withSpring(1, { damping: 9, stiffness: 260 });
+    show.value = withSequence(
+      withTiming(1, { duration: 90 }),
+      withDelay(hold, withTiming(0, { duration: 320, easing: Easing.in(Easing.quad) })),
+    );
+  }, [data, pop, show]);
+
+  const style = useAnimatedStyle(() => ({
+    opacity: show.value,
+    transform: [{ scale: 0.6 + pop.value * 0.4 }, { translateY: (1 - show.value) * -12 }],
+  }));
+
+  if (!data) return null;
+  return (
+    <Animated.View pointerEvents="none" style={[styles.wrap, { top }, style]}>
+      <Text
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        style={[styles.text, data.big && styles.big, { color: data.color, textShadowColor: data.color }]}
+      >
+        {data.text}
+      </Text>
+      {data.sub ? (
+        <Text numberOfLines={1} adjustsFontSizeToFit style={styles.sub}>
+          {data.sub}
+        </Text>
+      ) : null}
+    </Animated.View>
+  );
+}
+
+const styles = StyleSheet.create({
+  wrap: { position: 'absolute', left: 16, right: 16, alignItems: 'center' },
+  text: {
+    alignSelf: 'stretch',
+    fontSize: 34,
+    fontWeight: '900',
+    fontStyle: 'italic',
+    letterSpacing: 2,
+    textAlign: 'center',
+    paddingHorizontal: 8,
+    textShadowRadius: 14,
+    textShadowOffset: { width: 0, height: 0 },
+  },
+  big: { fontSize: 42 },
+  sub: {
+    alignSelf: 'stretch',
+    marginTop: 2,
+    paddingHorizontal: 8,
+    textAlign: 'center',
+    color: '#f8fafc',
+    fontSize: 16,
+    fontWeight: '800',
+    letterSpacing: 1,
+    textShadowColor: 'rgba(0,0,0,0.9)',
+    textShadowRadius: 8,
+    textShadowOffset: { width: 0, height: 2 },
+  },
+});

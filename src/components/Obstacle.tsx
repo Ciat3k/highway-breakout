@@ -3,6 +3,7 @@ import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reani
 
 import { Glow, SoftShadow } from '../art/Glow';
 import { OilSlickArt, RoadworksArt, WORKS_LAMPS } from '../art/Hazards';
+import { PICKUP_COLORS, PickupArt } from '../art/Pickups';
 import { BarrierArt, ConeArt, TrafficCarArt, type TrafficVariant } from '../art/Vehicles';
 import { OBSTACLE_POOL_KINDS, obstacleSize } from '../game/constants';
 import type { GameLayout, ObstacleKind, ObstacleSlot } from '../game/types';
@@ -40,8 +41,28 @@ export function Obstacle({ index, kind, layout, obstacles, elapsed }: ObstaclePr
     if (!o || !o.active) {
       return { opacity: 0, transform: [{ translateX: -9999 }, { translateY: -9999 }] };
     }
-    const x = layout.roadLeft + (o.lane + 0.5) * layout.laneW - w / 2;
-    return { opacity: 1, transform: [{ translateX: x }, { translateY: o.y }] };
+    const x = layout.roadLeft + (o.laneF + 0.5) * layout.laneW - w / 2;
+    // Traffic leans into its lane change.
+    const steer = (o.lane - o.laneF) * 14;
+    return { opacity: 1, transform: [{ translateX: x }, { translateY: o.y }, { rotate: `${steer}deg` }] };
+  });
+
+  // Amber turn signals before and during a traffic lane change.
+  const blinkLeft = useAnimatedStyle(() => {
+    const o = obstacles.value[index];
+    const on = !!o && o.signalDir < 0 && (elapsed.value * 3) % 1 < 0.5;
+    return { opacity: on ? 1 : 0 };
+  });
+  const blinkRight = useAnimatedStyle(() => {
+    const o = obstacles.value[index];
+    const on = !!o && o.signalDir > 0 && (elapsed.value * 3) % 1 < 0.5;
+    return { opacity: on ? 1 : 0 };
+  });
+
+  // Power-ups bob and pulse so they read as collectable, not as hazards.
+  const bobStyle = useAnimatedStyle(() => {
+    const t = elapsed.value * 4 + index;
+    return { transform: [{ translateY: Math.sin(t) * w * 0.08 }, { scale: 1 + Math.sin(t * 1.5) * 0.06 }] };
   });
 
   // Barrier warning lamps blink, each barrier slightly out of phase.
@@ -71,7 +92,31 @@ export function Obstacle({ index, kind, layout, obstacles, elapsed }: ObstaclePr
             <Glow width={w * 1.3} height={h * 0.65} color="#fff3c4" intensity={0.2} />
           </View>
           <TrafficCarArt width={w} height={h} color={traffic.color} variant={traffic.variant} />
+          {[0.08, 0.92].map((fy) =>
+            [
+              { fx: 0.08, style: blinkLeft },
+              { fx: 0.92, style: blinkRight },
+            ].map(({ fx, style: blink }) => {
+              const size = w * 0.55;
+              return (
+                <Animated.View
+                  key={`${fx}-${fy}`}
+                  style={[styles.abs, { left: fx * w - size / 2, top: fy * h - size / 2, width: size, height: size }, blink]}
+                >
+                  <Glow width={size} height={size} color="#ffb020" intensity={1} />
+                </Animated.View>
+              );
+            }),
+          )}
         </>
+      )}
+      {(kind === 'nitro' || kind === 'shield' || kind === 'bonus') && (
+        <Animated.View style={bobStyle}>
+          <View style={[styles.abs, { left: -w * 0.6, top: -w * 0.6 }]}>
+            <Glow width={w * 2.2} height={w * 2.2} color={PICKUP_COLORS[kind].main} intensity={0.7} />
+          </View>
+          <PickupArt kind={kind} size={w} />
+        </Animated.View>
       )}
       {kind === 'cone' && <ConeArt size={w} />}
       {kind === 'oil' && <OilSlickArt width={w} height={h} />}

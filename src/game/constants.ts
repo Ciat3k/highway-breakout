@@ -15,9 +15,25 @@ export const SWIPE_THRESHOLD = 28;
 export const JUMP_DURATION = 0.65;
 export const JUMP_COOLDOWN = 1.4;
 
-// Chase.
-export const HIT_GAP_PENALTY = 0.34;
-export const GAP_RECOVERY_PER_SEC = 0.03;
+// Brake (swipe down): a short slowdown that buys time, at a small chase cost.
+export const BRAKE_SEC = 0.6;
+export const BRAKE_COOLDOWN = 2;
+export const BRAKE_FACTOR = 0.6;
+export const BRAKE_GAP_PENALTY = 0.03;
+
+// Chase. policeGap: 1 = police far behind, 0 = caught.
+export const HIT_GAP_PENALTY = 0.3;
+/** The police creeps closer all the time; faster on higher levels. */
+export const POLICE_CREEP_BASE = 0.006;
+export const POLICE_CREEP_PER_LEVEL = 0.003;
+/** Recovery while the driving is not yet "clean". */
+export const GAP_RECOVERY_PER_SEC = 0.012;
+/** Recovery after CLEAN_AFTER_SEC without a hit. */
+export const GAP_CLEAN_RECOVERY_PER_SEC = 0.05;
+export const CLEAN_AFTER_SEC = 3;
+/** Every CLEAN_BONUS_SEC of clean driving: a callout and a push back. */
+export const CLEAN_BONUS_SEC = 10;
+export const CLEAN_BONUS_GAP = 0.08;
 export const HIT_INVULNERABLE_SEC = 1.1;
 export const HIT_SLOW_SEC = 0.7;
 export const HIT_SLOWDOWN = 0.55;
@@ -28,6 +44,24 @@ export const WORKS_GAP_PENALTY = 0.46;
 export const OIL_GAP_PENALTY = 0.12;
 export const SKID_SEC = 0.75;
 export const SKID_SLOW_SEC = 0.5;
+
+// Power-ups.
+export const NITRO_SEC = 3;
+export const NITRO_BOOST = 1.35;
+export const NITRO_GAP_BONUS = 0.22;
+export const BONUS_METERS = 50;
+export const SHIELD_INVULNERABLE_SEC = 0.8;
+export const PICKUP_AFTER_M = 70;
+export const PICKUP_CHANCE = 0.2;
+
+// Difficulty.
+export const LEVEL_METERS = 250;
+export const MAX_LEVEL = 9;
+
+// Traffic.
+export const TRAFFIC_MIN_SPEED_F = 0.86;
+export const LANE_SIGNAL_SEC = 0.55;
+export const TRAFFIC_LANE_CHANGE_CHANCE = 0.25;
 
 // Spawning.
 export const FIRST_SPAWN_PX = 420;
@@ -42,15 +76,33 @@ export const HUD_INTERVAL_SEC = 0.1;
 
 /** Fixed pool: each slot keeps its kind so views never change structure. */
 const POOL_KINDS: ObstacleKind[] = [
-  'cone', 'cone', 'cone', 'cone',
+  'cone', 'cone', 'cone', 'cone', 'cone', 'cone', 'cone',
   'barrier', 'barrier', 'barrier', 'barrier',
   'car', 'car', 'car', 'car', 'car', 'car',
   'oil', 'oil', 'oil',
   'works', 'works',
+  'nitro', 'nitro',
+  'shield', 'shield',
+  'bonus', 'bonus',
 ];
 
+export function isPickup(kind: ObstacleKind): boolean {
+  'worklet';
+  return kind === 'nitro' || kind === 'shield' || kind === 'bonus';
+}
+
 export function createObstaclePool(): ObstacleSlot[] {
-  return POOL_KINDS.map((kind) => ({ kind, active: false, lane: 0, y: -1000 }));
+  return POOL_KINDS.map((kind) => ({
+    kind,
+    active: false,
+    lane: 0,
+    laneF: 0,
+    y: -1000,
+    speedF: 1,
+    signalT: 0,
+    signalDir: 0,
+    laneChanged: false,
+  }));
 }
 
 export const OBSTACLE_POOL_KINDS = POOL_KINDS;
@@ -78,6 +130,10 @@ export function obstacleSize(kind: ObstacleKind, layout: GameLayout): { w: numbe
       return { w: layout.laneW * 0.66, h: layout.laneW * 0.5 };
     case 'works':
       return { w: layout.laneW * 0.92, h: layout.carH * 1.7 };
+    case 'nitro':
+    case 'shield':
+    case 'bonus':
+      return { w: layout.laneW * 0.5, h: layout.laneW * 0.5 };
     case 'car':
     default:
       return { w: layout.carW, h: layout.carH };

@@ -392,6 +392,78 @@ def music_loop():
     return out[loop_len:]
 
 
+# --- Power-ups, brake and level-up (generated after the music so earlier sounds stay identical).
+
+def tone(freq, secs, bright=0.3):
+    t = t_axis(secs)
+    ph = 2 * math.pi * freq * t
+    return np.sin(ph) + bright * np.sin(2 * ph) + bright * 0.5 * np.sin(3 * ph)
+
+
+def pickup():
+    """Bright rising three-note chime."""
+    parts = []
+    for freq in (988, 1319, 1976):
+        parts.append(tone(freq, 0.09, 0.25) * env_ad(int(SR * 0.09), 0.002, 1.2))
+    tail = tone(1976, 0.25, 0.2) * env_ad(int(SR * 0.25), 0.002, 2.5) * 0.6
+    return fade(np.concatenate(parts + [tail]) * 0.6, 0.001, 0.03)
+
+
+def nitro():
+    """Turbo whoosh with a rising roar."""
+    secs = 1.0
+    t = t_axis(secs)
+    whoosh = sweep_filter(noise(secs), 'bandpass', 300, 3500, q=1.2) * 1.6
+    f = 70 + 160 * (t / secs) ** 0.7
+    phase = 2 * math.pi * np.cumsum(f) / SR
+    roar = sum(a * np.sin(h * phase) for h, a in [(1, 1), (2, 0.7), (3, 0.4)])
+    roar = biquad(soft_clip(roar * 0.8, 2.5), 'lowpass', 1600) * 0.7
+    shape = np.minimum(1, t / 0.04) * (1 - t / secs) ** 1.2
+    return fade((whoosh + roar) * shape, 0.002, 0.08)
+
+
+def shield_up():
+    """Shimmering upward sweep."""
+    secs = 0.6
+    t = t_axis(secs)
+    f = 500 + 900 * (t / secs) ** 0.6
+    phase = 2 * math.pi * np.cumsum(f) / SR
+    x = np.sin(phase) * (0.6 + 0.4 * np.sin(2 * math.pi * 18 * t)) + 0.35 * np.sin(1.5 * phase)
+    return fade(x * np.sin(math.pi * t / secs) ** 0.8 * 0.7, 0.003, 0.05)
+
+
+def shield_break():
+    """Glassy burst: bright noise plus detuned bells."""
+    secs = 0.7
+    t = t_axis(secs)
+    burst = biquad(noise(secs), 'highpass', 2500) * np.exp(-t * 14) * 1.2
+    bells = sum(np.sin(2 * math.pi * f * t) * np.exp(-t * d) for f, d in [(1760, 6), (2349, 8), (3136, 10)])
+    thump = np.sin(2 * math.pi * 90 * t) * np.exp(-t * 18)
+    return fade(burst + bells * 0.35 + thump * 0.8, 0.001, 0.05)
+
+
+def level_up():
+    """Short four-note fanfare."""
+    parts = []
+    for freq, dur in [(523, 0.1), (659, 0.1), (784, 0.1), (1047, 0.38)]:
+        tt = t_axis(dur)
+        sq = np.sign(np.sin(2 * math.pi * freq * tt)) * 0.3 + np.sin(2 * math.pi * freq * tt) * 0.6
+        parts.append(biquad(sq, 'lowpass', 3000) * env_ad(len(tt), 0.004, 1.3))
+    return fade(np.concatenate(parts), 0.002, 0.06)
+
+
+def brake():
+    """Short low tyre squeal."""
+    secs = 0.45
+    t = t_axis(secs)
+    f = 900 - 250 * t / secs
+    phase = 2 * math.pi * np.cumsum(f) / SR
+    squeal = (np.sin(phase) + 0.25 * np.sin(2 * phase)) * 0.45
+    hiss = biquad(noise(secs), 'bandpass', 1800, 1.4) * 1.2
+    shape = np.minimum(1, t / 0.03) * (1 - t / secs) ** 1.2
+    return fade(soft_clip((squeal + hiss) * shape, 1.3), 0.002, 0.05)
+
+
 if __name__ == '__main__':
     write('engine', engine_loop(), 0.85)
     write('siren', siren_loop(), 0.8)
@@ -403,3 +475,9 @@ if __name__ == '__main__':
     write('gameover', game_over(), 0.85)
     write('click', click(), 0.7)
     write('music', music_loop(), 0.8)
+    write('pickup', pickup(), 0.7)
+    write('nitro', nitro(), 0.85)
+    write('shield', shield_up(), 0.7)
+    write('shieldbreak', shield_break(), 0.85)
+    write('levelup', level_up(), 0.75)
+    write('brake', brake(), 0.75)
