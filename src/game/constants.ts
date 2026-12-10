@@ -21,11 +21,22 @@ export const GAP_RECOVERY_PER_SEC = 0.03;
 export const HIT_INVULNERABLE_SEC = 1.1;
 export const HIT_SLOW_SEC = 0.7;
 export const HIT_SLOWDOWN = 0.55;
+/** Road works are a bigger crash than a cone or a car. */
+export const WORKS_GAP_PENALTY = 0.46;
+
+// Oil slick: no crash, but a spin that pushes the car one lane over.
+export const OIL_GAP_PENALTY = 0.12;
+export const SKID_SEC = 0.75;
+export const SKID_SLOW_SEC = 0.5;
 
 // Spawning.
 export const FIRST_SPAWN_PX = 420;
 export const DOUBLE_ROW_AFTER_M = 120;
 export const DOUBLE_ROW_CHANCE = 0.45;
+export const OIL_AFTER_M = 60;
+export const OIL_CHANCE = 0.14;
+export const WORKS_AFTER_M = 200;
+export const WORKS_CHANCE = 0.12;
 
 export const HUD_INTERVAL_SEC = 0.1;
 
@@ -34,6 +45,8 @@ const POOL_KINDS: ObstacleKind[] = [
   'cone', 'cone', 'cone', 'cone',
   'barrier', 'barrier', 'barrier', 'barrier',
   'car', 'car', 'car', 'car', 'car', 'car',
+  'oil', 'oil', 'oil',
+  'works', 'works',
 ];
 
 export function createObstaclePool(): ObstacleSlot[] {
@@ -61,6 +74,10 @@ export function obstacleSize(kind: ObstacleKind, layout: GameLayout): { w: numbe
       return { w: layout.laneW * 0.34, h: layout.laneW * 0.34 };
     case 'barrier':
       return { w: layout.laneW * 0.84, h: layout.laneW * 0.24 };
+    case 'oil':
+      return { w: layout.laneW * 0.66, h: layout.laneW * 0.5 };
+    case 'works':
+      return { w: layout.laneW * 0.92, h: layout.carH * 1.7 };
     case 'car':
     default:
       return { w: layout.carW, h: layout.carH };

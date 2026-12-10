@@ -1,4 +1,4 @@
-export type ObstacleKind = 'cone' | 'barrier' | 'car';
+export type ObstacleKind = 'cone' | 'barrier' | 'car' | 'oil' | 'works';
 
 /** One reusable obstacle in the fixed-size pool simulated on the UI thread. */
 export interface ObstacleSlot {

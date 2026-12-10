@@ -4,7 +4,7 @@ import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 import { Glow, SoftShadow } from '../art/Glow';
 import { HeadlightBeams } from '../art/HeadlightBeams';
 import { SportsCarArt } from '../art/Vehicles';
-import { JUMP_DURATION } from '../game/constants';
+import { JUMP_DURATION, SKID_SEC } from '../game/constants';
 import type { GameLayout } from '../game/types';
 import type { GameSharedState } from '../game/useGameEngine';
 
@@ -15,7 +15,7 @@ interface PlayerCarProps {
 
 /** The getaway car: slides between lanes, tilts while steering and hops on jump. */
 export function PlayerCar({ game, layout: L }: PlayerCarProps) {
-  const { playerX, lane, jumpT, invulnT, elapsed } = game;
+  const { playerX, lane, jumpT, invulnT, elapsed, skidT, spinDir } = game;
   const beamW = L.carW * 2.1;
   const beamH = L.carH * 2.3;
 
@@ -23,7 +23,12 @@ export function PlayerCar({ game, layout: L }: PlayerCarProps) {
     const x = L.roadLeft + (playerX.value + 0.5) * L.laneW - L.carW / 2;
     const jumpPhase = jumpT.value > 0 ? 1 - jumpT.value / JUMP_DURATION : 0;
     const lift = Math.sin(jumpPhase * Math.PI);
-    const tilt = (lane.value - playerX.value) * 16;
+    const skid = skidT.value > 0 ? 1 - skidT.value / SKID_SEC : 0;
+    // Full spin on an oil slick (ease-out), otherwise a small lean into the turn.
+    const tilt =
+      skidT.value > 0
+        ? (1 - (1 - skid) * (1 - skid)) * 360 * spinDir.value
+        : (lane.value - playerX.value) * 16;
     const blink = invulnT.value > 0 && Math.floor(elapsed.value * 14) % 2 === 0;
     return {
       opacity: blink ? 0.35 : 1,
@@ -40,7 +45,12 @@ export function PlayerCar({ game, layout: L }: PlayerCarProps) {
     const x = L.roadLeft + (playerX.value + 0.5) * L.laneW - L.carW / 2;
     const jumpPhase = jumpT.value > 0 ? 1 - jumpT.value / JUMP_DURATION : 0;
     const lift = Math.sin(jumpPhase * Math.PI);
-    const tilt = (lane.value - playerX.value) * 16;
+    const skid = skidT.value > 0 ? 1 - skidT.value / SKID_SEC : 0;
+    // Full spin on an oil slick (ease-out), otherwise a small lean into the turn.
+    const tilt =
+      skidT.value > 0
+        ? (1 - (1 - skid) * (1 - skid)) * 360 * spinDir.value
+        : (lane.value - playerX.value) * 16;
     return {
       transform: [{ translateX: x }, { translateY: L.playerY }, { rotate: `${tilt}deg` }],
       opacity: 1 - lift * 0.5,

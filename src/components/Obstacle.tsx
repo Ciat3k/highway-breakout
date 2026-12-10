@@ -2,6 +2,7 @@ import { StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 
 import { Glow, SoftShadow } from '../art/Glow';
+import { OilSlickArt, RoadworksArt, WORKS_LAMPS } from '../art/Hazards';
 import { BarrierArt, ConeArt, TrafficCarArt, type TrafficVariant } from '../art/Vehicles';
 import { OBSTACLE_POOL_KINDS, obstacleSize } from '../game/constants';
 import type { GameLayout, ObstacleKind, ObstacleSlot } from '../game/types';
@@ -49,6 +50,11 @@ export function Obstacle({ index, kind, layout, obstacles, elapsed }: ObstaclePr
     return { opacity: t < 0.5 ? 1 : 0.15 };
   });
 
+  const lampStyleAlt = useAnimatedStyle(() => {
+    const t = (elapsed.value * 1.6 + index * 0.37 + 0.5) % 1;
+    return { opacity: t < 0.5 ? 1 : 0.15 };
+  });
+
   const traffic = TRAFFIC[carOrdinal(index) % TRAFFIC.length];
 
   return (
@@ -68,6 +74,27 @@ export function Obstacle({ index, kind, layout, obstacles, elapsed }: ObstaclePr
         </>
       )}
       {kind === 'cone' && <ConeArt size={w} />}
+      {kind === 'oil' && <OilSlickArt width={w} height={h} />}
+      {kind === 'works' && (
+        <>
+          <RoadworksArt width={w} height={h} />
+          {WORKS_LAMPS.map((l, i) => {
+            const size = w * 0.42;
+            return (
+              <Animated.View
+                key={i}
+                style={[
+                  styles.abs,
+                  { left: (l.x / 100) * w - size / 2, top: (l.y / 190) * h - size / 2, width: size, height: size },
+                  i % 2 === 0 ? lampStyle : lampStyleAlt,
+                ]}
+              >
+                <Glow width={size} height={size} color="#fbbf24" intensity={0.9} />
+              </Animated.View>
+            );
+          })}
+        </>
+      )}
       {kind === 'barrier' && (
         <>
           <BarrierArt width={w} height={h} />

@@ -87,6 +87,7 @@ export function ReadyOverlay({ best }: { best: number }) {
         <Hint icon="⇆" text="Przesuń w bok, aby zmienić pas" />
         <Hint icon="↑" text="Przesuń w górę lub stuknij, aby przeskoczyć" />
         <Hint icon="!" text="Każde uderzenie przybliża radiowóz" />
+        <Hint icon="≈" text="Plama oleju wpycha cię w poślizg na sąsiedni pas" />
       </View>
 
       <Pulse>

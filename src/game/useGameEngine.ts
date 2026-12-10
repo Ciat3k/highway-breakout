@@ -22,6 +22,14 @@ import {
   JUMP_COOLDOWN,
   JUMP_DURATION,
   LANE_CHANGE_MS,
+  OIL_AFTER_M,
+  OIL_CHANCE,
+  OIL_GAP_PENALTY,
+  SKID_SEC,
+  SKID_SLOW_SEC,
+  WORKS_AFTER_M,
+  WORKS_CHANCE,
+  WORKS_GAP_PENALTY,
   LANE_COUNT,
   MAX_SPEED,
   PX_PER_METER,
@@ -57,6 +65,10 @@ export interface GameSharedState {
   hitAge: SharedValue<number>;
   hitX: SharedValue<number>;
   hitY: SharedValue<number>;
+  /** Remaining oil-slick spin time in seconds. */
+  skidT: SharedValue<number>;
+  /** Spin direction of the current skid (-1 or 1). */
+  spinDir: SharedValue<number>;
   roadOffset: SharedValue<number>;
   elapsed: SharedValue<number>;
   obstacles: SharedValue<ObstacleSlot[]>;
@@ -81,13 +93,22 @@ const INITIAL_HUD: HudState = {
   jumpCharge: 1,
 };
 
-function pickKind(): ObstacleKind {
+function pickKind(distanceM: number): ObstacleKind {
   'worklet';
+  const special = Math.random();
+  if (distanceM > WORKS_AFTER_M && special < WORKS_CHANCE) return 'works';
+  if (distanceM > OIL_AFTER_M && special < WORKS_CHANCE + OIL_CHANCE) return 'oil';
   const r = Math.random();
   if (r < 0.35) return 'cone';
   if (r < 0.65) return 'barrier';
   return 'car';
 }
+
+/** What the player ran into this frame. */
+const HIT_NONE = 0;
+const HIT_CRASH = 1;
+const HIT_WORKS = 2;
+const HIT_OIL = 3;
 
 export function useGameEngine(layout: GameLayout) {
   const layoutSV = useSharedValue(layout);
@@ -116,7 +137,10 @@ export function useGameEngine(layout: GameLayout) {
   const hitX = useSharedValue(0);
   const hitY = useSharedValue(0);
   /** Set inside obstacles.modify(); a local variable would not survive the worklet closure copy. */
-  const hitThisFrame = useSharedValue(false);
+  const hitKind = useSharedValue(HIT_NONE);
+  const rowHeight = useSharedValue(0);
+  const skidT = useSharedValue(0);
+  const spinDir = useSharedValue(1);
   const obstacles = useSharedValue<ObstacleSlot[]>(createObstaclePool());
 
   const [hud, setHud] = useState<HudState>(INITIAL_HUD);
@@ -151,6 +175,7 @@ export function useGameEngine(layout: GameLayout) {
     jumpCd.value = Math.max(0, jumpCd.value - dt);
     invulnT.value = Math.max(0, invulnT.value - dt);
     slowT.value = Math.max(0, slowT.value - dt);
+    skidT.value = Math.max(0, skidT.value - dt);
 
     // Speed ramps up with distance; a crash slows the getaway car briefly.
     const target = Math.min(MAX_SPEED, BASE_SPEED + distance.value * SPEED_PER_METER);
@@ -167,7 +192,7 @@ export function useGameEngine(layout: GameLayout) {
 
     nextSpawn.value -= dy;
     const shouldSpawn = nextSpawn.value <= 0;
-    hitThisFrame.value = false;
+    hitKind.value = HIT_NONE;
 
     obstacles.modify((arr) => {
       'worklet';
@@ -176,11 +201,12 @@ export function useGameEngine(layout: GameLayout) {
           distance.value > DOUBLE_ROW_AFTER_M && Math.random() < DOUBLE_ROW_CHANCE ? 2 : 1;
         const freeLane = Math.floor(Math.random() * LANE_COUNT);
         let placed = 0;
+        rowHeight.value = 0;
         for (let l = 0; l < LANE_COUNT && placed < rows; l++) {
           // Always leave at least one lane open.
           const candidate = (freeLane + 1 + l) % LANE_COUNT;
           if (candidate === freeLane) continue;
-          const kind = pickKind();
+          const kind = pickKind(distance.value);
           // Start the search at a random slot so every traffic variant gets used.
           let slot = -1;
           const offset = Math.floor(Math.random() * arr.length);
@@ -204,6 +230,7 @@ export function useGameEngine(layout: GameLayout) {
           arr[slot].active = true;
           arr[slot].lane = candidate;
           arr[slot].y = -size.h - 20 - Math.random() * 30;
+          rowHeight.value = Math.max(rowHeight.value, size.h);
           placed++;
         }
       }
@@ -214,7 +241,7 @@ export function useGameEngine(layout: GameLayout) {
       const pRight = px + L.carW / 2 - pad;
       const pTop = L.playerY + pad;
       const pBottom = L.playerY + L.carH - pad;
-      const canCollide = jumpT.value <= 0 && invulnT.value <= 0;
+      const canCollide = jumpT.value <= 0 && invulnT.value <= 0 && skidT.value <= 0;
 
       for (let i = 0; i < arr.length; i++) {
         const o = arr[i];
@@ -224,14 +251,19 @@ export function useGameEngine(layout: GameLayout) {
           o.active = false;
           continue;
         }
-        if (!canCollide || hitThisFrame.value) continue;
+        if (!canCollide || hitKind.value !== HIT_NONE) continue;
         const size = obstacleSize(o.kind, L);
         const ox = L.roadLeft + (o.lane + 0.5) * L.laneW;
         const oLeft = ox - size.w / 2;
         const oRight = ox + size.w / 2;
         if (pRight > oLeft && pLeft < oRight && pBottom > o.y && pTop < o.y + size.h) {
+          if (o.kind === 'oil') {
+            // The slick stays on the road; the skid makes the car immune for a moment.
+            hitKind.value = HIT_OIL;
+            continue;
+          }
           o.active = false;
-          hitThisFrame.value = true;
+          hitKind.value = o.kind === 'works' ? HIT_WORKS : HIT_CRASH;
           hitX.value = (Math.max(pLeft, oLeft) + Math.min(pRight, oRight)) / 2;
           hitY.value = Math.max(pTop, o.y);
         }
@@ -241,16 +273,34 @@ export function useGameEngine(layout: GameLayout) {
 
     if (shouldSpawn) {
       const L2 = layoutSV.value;
-      nextSpawn.value = L2.carH * 2.2 + 120 + Math.random() * 200;
+      // Long obstacles (road works) push the next row further back so a lane stays reachable.
+      nextSpawn.value =
+        L2.carH * 2.2 + 120 + Math.random() * 200 + Math.max(0, rowHeight.value - L2.carH);
     }
 
-    const hit = hitThisFrame.value;
-    if (hit) {
-      policeGap.value -= HIT_GAP_PENALTY;
+    const kindHit = hitKind.value;
+    const hit = kindHit !== HIT_NONE;
+    if (kindHit === HIT_OIL) {
+      policeGap.value -= OIL_GAP_PENALTY;
+      skidT.value = SKID_SEC;
+      slowT.value = SKID_SLOW_SEC;
+      shakeT.value = 0.15;
+      let dir = Math.random() < 0.5 ? -1 : 1;
+      if (lane.value + dir < 0 || lane.value + dir > LANE_COUNT - 1) dir = -dir;
+      spinDir.value = dir;
+      lane.value = lane.value + dir;
+      playerX.value = withTiming(lane.value, {
+        duration: SKID_SEC * 600,
+        easing: Easing.inOut(Easing.quad),
+      });
+    } else if (hit) {
+      policeGap.value -= kindHit === HIT_WORKS ? WORKS_GAP_PENALTY : HIT_GAP_PENALTY;
       invulnT.value = HIT_INVULNERABLE_SEC;
       slowT.value = HIT_SLOW_SEC;
-      shakeT.value = 0.4;
+      shakeT.value = kindHit === HIT_WORKS ? 0.55 : 0.4;
       hitAge.value = 0;
+    }
+    if (hit) {
       if (policeGap.value <= 0) {
         policeGap.value = 0;
         status.value = GameStatus.Over;
@@ -277,7 +327,7 @@ export function useGameEngine(layout: GameLayout) {
 
   const moveLane = (dir: number) => {
     'worklet';
-    if (status.value !== GameStatus.Running) return;
+    if (status.value !== GameStatus.Running || skidT.value > 0) return;
     const next = Math.max(0, Math.min(LANE_COUNT - 1, lane.value + dir));
     if (next === lane.value) return;
     lane.value = next;
@@ -289,7 +339,7 @@ export function useGameEngine(layout: GameLayout) {
 
   const jump = () => {
     'worklet';
-    if (status.value !== GameStatus.Running) return;
+    if (status.value !== GameStatus.Running || skidT.value > 0) return;
     if (jumpCd.value > 0 || jumpT.value > 0) return;
     jumpT.value = JUMP_DURATION;
     jumpCd.value = JUMP_COOLDOWN;
@@ -321,13 +371,14 @@ export function useGameEngine(layout: GameLayout) {
     maxSpeed.value = BASE_SPEED;
     shakeT.value = 0;
     hitAge.value = 99;
+    skidT.value = 0;
     obstacles.value = createObstaclePool();
     setHud(INITIAL_HUD);
     setPhase('running');
     status.value = GameStatus.Running;
   }, [
     status, lane, playerX, policeX, policeGap, jumpT, jumpCd, invulnT, slowT,
-    distance, roadOffset, nextSpawn, hudTimer, obstacles, speedSV, maxSpeed, shakeT, hitAge,
+    distance, roadOffset, nextSpawn, hudTimer, obstacles, speedSV, maxSpeed, shakeT, hitAge, skidT,
   ]);
 
   const shared: GameSharedState = {
@@ -344,6 +395,8 @@ export function useGameEngine(layout: GameLayout) {
     hitAge,
     hitX,
     hitY,
+    skidT,
+    spinDir,
     roadOffset,
     elapsed,
     obstacles,

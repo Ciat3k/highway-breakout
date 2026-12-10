@@ -15,7 +15,7 @@ import { GameOverOverlay, ReadyOverlay } from '../components/Overlays';
 import { PlayerCar } from '../components/PlayerCar';
 import { PoliceCar } from '../components/PoliceCar';
 import { Road } from '../components/Road';
-import { OBSTACLE_POOL_KINDS, SWIPE_THRESHOLD, computeLayout } from '../game/constants';
+import { OBSTACLE_POOL_KINDS, SKID_SEC, SWIPE_THRESHOLD, computeLayout } from '../game/constants';
 import { useGameEngine } from '../game/useGameEngine';
 
 export function GameScreen() {
@@ -61,7 +61,16 @@ export function GameScreen() {
   const gesture = useCompetingGestures(pan, tap);
 
   // Camera shake after a crash.
-  const { shakeT, elapsed } = shared;
+  const { shakeT, elapsed, skidT } = shared;
+
+  // "POŚLIZG!" call-out while spinning on oil.
+  const skidTextStyle = useAnimatedStyle(() => {
+    const k = skidT.value / SKID_SEC;
+    return {
+      opacity: k > 0 ? Math.min(1, k * 3) : 0,
+      transform: [{ scale: 1 + (1 - k) * 0.25 }, { rotate: `${Math.sin(elapsed.value * 30) * 3}deg` }],
+    };
+  });
   const shakeStyle = useAnimatedStyle(() => {
     const k = shakeT.value;
     return {
@@ -96,6 +105,9 @@ export function GameScreen() {
           <SirenWash game={shared} layout={layout} />
           <TopShade width={layout.width} />
           {phase === 'running' && <Hud hud={hud} bottomInset={0} />}
+          <Animated.Text pointerEvents="none" style={[styles.callout, { top: layout.height * 0.36 }, skidTextStyle]}>
+            POŚLIZG!
+          </Animated.Text>
         </View>
       </GestureDetector>
       {phase === 'ready' && <ReadyOverlay best={best} />}
@@ -110,4 +122,18 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#0c1a12' },
   // Root background matches the grass, so camera shake never shows a seam.
   world: { ...StyleSheet.absoluteFill },
+  callout: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    textAlign: 'center',
+    color: '#fde047',
+    fontSize: 40,
+    fontWeight: '900',
+    fontStyle: 'italic',
+    letterSpacing: 2,
+    textShadowColor: 'rgba(0,0,0,0.85)',
+    textShadowRadius: 10,
+    textShadowOffset: { width: 0, height: 3 },
+  },
 });
