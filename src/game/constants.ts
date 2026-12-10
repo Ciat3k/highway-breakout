@@ -1,0 +1,70 @@
+import type { GameLayout, ObstacleKind, ObstacleSlot } from './types';
+
+export const LANE_COUNT = 3;
+
+// Speed and distance (pixels per second / pixels per metre).
+export const PX_PER_METER = 20;
+export const BASE_SPEED = 320;
+export const MAX_SPEED = 960;
+/** Extra px/s gained for every metre travelled. */
+export const SPEED_PER_METER = 0.55;
+
+// Controls.
+export const LANE_CHANGE_MS = 140;
+export const SWIPE_THRESHOLD = 28;
+export const JUMP_DURATION = 0.65;
+export const JUMP_COOLDOWN = 1.4;
+
+// Chase.
+export const HIT_GAP_PENALTY = 0.34;
+export const GAP_RECOVERY_PER_SEC = 0.03;
+export const HIT_INVULNERABLE_SEC = 1.1;
+export const HIT_SLOW_SEC = 0.7;
+export const HIT_SLOWDOWN = 0.55;
+
+// Spawning.
+export const FIRST_SPAWN_PX = 420;
+export const DOUBLE_ROW_AFTER_M = 120;
+export const DOUBLE_ROW_CHANCE = 0.45;
+
+export const HUD_INTERVAL_SEC = 0.1;
+
+/** Fixed pool: each slot keeps its kind so views never change structure. */
+const POOL_KINDS: ObstacleKind[] = [
+  'cone', 'cone', 'cone', 'cone',
+  'barrier', 'barrier', 'barrier', 'barrier',
+  'car', 'car', 'car', 'car',
+];
+
+export const TRAFFIC_COLORS = ['#3b82f6', '#22c55e', '#eab308', '#a855f7'];
+
+export function createObstaclePool(): ObstacleSlot[] {
+  return POOL_KINDS.map((kind) => ({ kind, active: false, lane: 0, y: -1000 }));
+}
+
+export const OBSTACLE_POOL_KINDS = POOL_KINDS;
+
+export function computeLayout(width: number, height: number): GameLayout {
+  const roadWidth = Math.min(width * 0.84, 520);
+  const roadLeft = (width - roadWidth) / 2;
+  const laneW = roadWidth / LANE_COUNT;
+  const carW = laneW * 0.6;
+  const carH = carW * 1.75;
+  const playerY = height * 0.62;
+  const policeTop = playerY + carH + 14;
+  const policeRange = Math.max(60, height - policeTop - carH * 0.6);
+  return { width, height, roadLeft, roadWidth, laneW, carW, carH, playerY, policeRange };
+}
+
+export function obstacleSize(kind: ObstacleKind, layout: GameLayout): { w: number; h: number } {
+  'worklet';
+  switch (kind) {
+    case 'cone':
+      return { w: layout.laneW * 0.34, h: layout.laneW * 0.34 };
+    case 'barrier':
+      return { w: layout.laneW * 0.84, h: layout.laneW * 0.24 };
+    case 'car':
+    default:
+      return { w: layout.carW, h: layout.carH };
+  }
+}
