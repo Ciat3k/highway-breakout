@@ -11,6 +11,7 @@ import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanima
 
 import { useGameAudio, type SoundEffect } from '../audio/useGameAudio';
 import { Callout, type CalloutData } from '../components/Callout';
+import { Garage } from '../components/Garage';
 import { MuteButton } from '../components/MuteButton';
 import { CrashSparks, SirenWash, SpeedLines, TopShade } from '../components/Effects';
 import { Hud } from '../components/Hud';
@@ -20,7 +21,8 @@ import { PlayerCar } from '../components/PlayerCar';
 import { PoliceCar } from '../components/PoliceCar';
 import { Road } from '../components/Road';
 import { OBSTACLE_POOL_KINDS, SWIPE_THRESHOLD, computeLayout } from '../game/constants';
-import { GameStatus } from '../game/types';
+import { computeReward, computeStats, getSkin } from '../game/economy';
+import { useProgress } from '../game/useProgress';
 import { useGameEngine, type GameEventType } from '../game/useGameEngine';
 
 type Feedback = {
@@ -70,6 +72,7 @@ const FEEDBACK: Record<GameEventType, Feedback> = {
     haptic: light,
     callout: () => ({ text: 'TARCZA', sub: 'wytrzyma jedno uderzenie', color: '#38bdf8' }),
   },
+  coin: { sound: 'coin' },
   bonus: {
     sound: 'pickup',
     haptic: light,
@@ -112,7 +115,28 @@ export function GameScreen() {
     }
     if (type === 'start' || type === 'gameover') setCallout(null);
   }, []);
-  const { shared, controls, hud, phase, result, best } = useGameEngine(layout, onEvent);
+  const { progress, addRun, buyUpgrade, buySkin, selectSkin } = useProgress();
+  const stats = useMemo(() => computeStats(progress.upgrades), [progress.upgrades]);
+  const skin = getSkin(progress.skin).style;
+  const { shared, controls, hud, phase, result } = useGameEngine(layout, {
+    stats,
+    best: progress.best,
+    onEvent,
+  });
+
+  // Pay out each finished run exactly once.
+  const reward = useMemo(
+    () => computeReward(result.distance, result.coins, result.cleanStreaks, result.newBest),
+    [result],
+  );
+  const paidRun = useRef(0);
+  useEffect(() => {
+    if (result.id === 0 || paidRun.current === result.id) return;
+    paidRun.current = result.id;
+    addRun(reward.total, result.distance);
+  }, [result, reward, addRun]);
+
+  const [garageOpen, setGarageOpen] = useState(false);
 
   const [muted, setMuted] = useState(false);
   const play = useGameAudio({ phase, hud, muted });
@@ -124,7 +148,34 @@ export function GameScreen() {
     play('click');
     controls.restart();
   }, [play, controls]);
-  const { moveLane, jump, brake, start } = controls;
+  const openGarage = useCallback(() => {
+    play('click');
+    setGarageOpen(true);
+  }, [play]);
+  const closeGarage = useCallback(() => {
+    play('click');
+    setGarageOpen(false);
+  }, [play]);
+  const onBuyUpgrade = useCallback(
+    (id: Parameters<typeof buyUpgrade>[0]) => {
+      if (buyUpgrade(id)) play('levelup');
+    },
+    [buyUpgrade, play],
+  );
+  const onBuySkin = useCallback(
+    (id: Parameters<typeof buySkin>[0]) => {
+      if (buySkin(id)) play('pickup');
+    },
+    [buySkin, play],
+  );
+  const onSelectSkin = useCallback(
+    (id: Parameters<typeof selectSkin>[0]) => {
+      if (selectSkin(id)) play('click');
+    },
+    [selectSkin, play],
+  );
+  // The ready and game-over screens use buttons; gestures only drive the car during a run.
+  const { moveLane, jump, brake } = controls;
 
   // One action per swipe: steer as soon as the finger passes the threshold.
   const swipeHandled = useSharedValue(false);
@@ -142,29 +193,20 @@ export function GameScreen() {
       const dy = e.translationY;
       if (Math.abs(dx) >= SWIPE_THRESHOLD && Math.abs(dx) > Math.abs(dy)) {
         swipeHandled.value = true;
-        start();
         moveLane(dx > 0 ? 1 : -1);
       } else if (dy <= -SWIPE_THRESHOLD && Math.abs(dy) > Math.abs(dx)) {
         swipeHandled.value = true;
-        start();
         jump();
       } else if (dy >= SWIPE_THRESHOLD && Math.abs(dy) > Math.abs(dx)) {
         swipeHandled.value = true;
-        start();
         brake();
       }
     },
   });
 
-  const { status } = shared;
   const tap = useTapGesture({
     onActivate: () => {
       'worklet';
-      // The first tap only starts the run; later taps jump.
-      if (status.value === GameStatus.Ready) {
-        start();
-        return;
-      }
       jump();
     },
   });
@@ -200,7 +242,7 @@ export function GameScreen() {
               />
             ))}
             <PoliceCar game={shared} layout={layout} />
-            <PlayerCar game={shared} layout={layout} />
+            <PlayerCar game={shared} layout={layout} skin={skin} />
             <SpeedLines game={shared} layout={layout} />
             <CrashSparks game={shared} />
           </Animated.View>
@@ -210,11 +252,31 @@ export function GameScreen() {
           {phase === 'running' && <Callout data={callout} top={layout.height * 0.3} />}
         </View>
       </GestureDetector>
-      {phase === 'ready' && <ReadyOverlay best={best} />}
-      {phase === 'over' && (
-        <GameOverOverlay result={result} best={best} onRestart={restart} />
+      {phase === 'ready' && (
+        <ReadyOverlay best={progress.best} cash={progress.cash} onStart={restart} onGarage={openGarage} />
       )}
-      <MuteButton muted={muted} onToggle={() => setMuted((m) => !m)} top={phase === 'running' ? 128 : 40} />
+      {phase === 'over' && (
+        <GameOverOverlay
+          result={result}
+          reward={reward}
+          best={progress.best}
+          cash={progress.cash}
+          onRestart={restart}
+          onGarage={openGarage}
+        />
+      )}
+      {garageOpen && phase !== 'running' && (
+        <Garage
+          progress={progress}
+          onBuyUpgrade={onBuyUpgrade}
+          onBuySkin={onBuySkin}
+          onSelectSkin={onSelectSkin}
+          onClose={closeGarage}
+        />
+      )}
+      {!garageOpen && (
+        <MuteButton muted={muted} onToggle={() => setMuted((m) => !m)} top={phase === 'running' ? 128 : 40} />
+      )}
     </View>
   );
 }

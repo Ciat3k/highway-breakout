@@ -464,6 +464,14 @@ def brake():
     return fade(soft_clip((squeal + hiss) * shape, 1.3), 0.002, 0.05)
 
 
+
+def coin():
+    """Classic two-tone coin ding."""
+    a = tone(1568, 0.06, 0.15) * env_ad(int(SR * 0.06), 0.001, 1.0)
+    b = tone(2093, 0.22, 0.15) * env_ad(int(SR * 0.22), 0.001, 2.2)
+    return fade(np.concatenate([a, b]) * 0.6, 0.001, 0.02)
+
+
 if __name__ == '__main__':
     write('engine', engine_loop(), 0.85)
     write('siren', siren_loop(), 0.8)
@@ -481,3 +489,4 @@ if __name__ == '__main__':
     write('shieldbreak', shield_break(), 0.85)
     write('levelup', level_up(), 0.75)
     write('brake', brake(), 0.75)
+    write('coin', coin(), 0.6)

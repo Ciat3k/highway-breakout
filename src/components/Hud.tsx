@@ -122,6 +122,10 @@ export function Hud({ hud }: { hud: HudState }) {
             </View>
           </View>
           <View style={styles.chips}>
+            <View style={styles.coinChip}>
+              <View style={styles.coinDot} />
+              <Text style={styles.coinText}>{hud.coins}</Text>
+            </View>
             <Chip label={`POZIOM ${hud.level}`} color="#f8fafc" />
             <Chip label="SKOK" color="#22d3ee" dim={!hud.jumpReady} fill={hud.jumpCharge} />
             {hud.shield && <Chip label="TARCZA" color="#38bdf8" />}
@@ -184,6 +188,19 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     backgroundColor: 'rgba(2,6,23,0.6)',
   },
+  coinChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 7,
+    borderWidth: 1,
+    borderColor: 'rgba(250,204,21,0.6)',
+    backgroundColor: 'rgba(2,6,23,0.6)',
+  },
+  coinDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: '#facc15', borderWidth: 1.5, borderColor: '#a16207' },
+  coinText: { color: '#fde047', fontSize: 11, fontWeight: '900', fontVariant: ['tabular-nums'] },
   chipText: { fontSize: 10, fontWeight: '900', letterSpacing: 1 },
   chipTrack: { height: 2, marginTop: 2, borderRadius: 1, backgroundColor: 'rgba(100,116,139,0.35)' },
   chipFill: { height: 2, borderRadius: 1 },

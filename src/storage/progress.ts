@@ -1,0 +1,95 @@
+import { STOCK_UPGRADES, SKINS, type SkinId, type UpgradeLevels } from '../game/economy';
+
+/** Everything saved between sessions. */
+export interface Progress {
+  cash: number;
+  best: number;
+  upgrades: UpgradeLevels;
+  skins: SkinId[];
+  skin: SkinId;
+}
+
+export const DEFAULT_PROGRESS: Progress = {
+  cash: 0,
+  best: 0,
+  upgrades: { ...STOCK_UPGRADES },
+  skins: ['classic'],
+  skin: 'classic',
+};
+
+const KEY = 'highway-breakout/progress/v1';
+
+interface KeyValueStore {
+  getItem: (key: string) => Promise<string | null>;
+  setItem: (key: string, value: string) => Promise<void>;
+}
+
+/** Used when the native storage module is missing, so the game still runs (without saving). */
+const memory = new Map<string, string>();
+const memoryStore: KeyValueStore = {
+  getItem: async (key) => memory.get(key) ?? null,
+  setItem: async (key, value) => {
+    memory.set(key, value);
+  },
+};
+
+let store: KeyValueStore | null = null;
+
+function getStore(): KeyValueStore {
+  if (store) return store;
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const mod = require('@react-native-async-storage/async-storage');
+    const candidate: KeyValueStore | undefined = mod?.default ?? mod;
+    store = candidate && typeof candidate.getItem === 'function' ? candidate : memoryStore;
+  } catch {
+    store = memoryStore;
+  }
+  return store;
+}
+
+const SKIN_IDS = new Set<string>(SKINS.map((s) => s.id));
+
+function clampLevel(v: unknown): number {
+  return typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(3, Math.floor(v))) : 0;
+}
+
+/** Accepts anything parsed from storage and returns a valid Progress. */
+function sanitize(raw: unknown): Progress {
+  if (!raw || typeof raw !== 'object') return DEFAULT_PROGRESS;
+  const r = raw as Record<string, unknown>;
+  const up = (r.upgrades ?? {}) as Record<string, unknown>;
+  const skins = Array.isArray(r.skins)
+    ? (r.skins.filter((s): s is SkinId => typeof s === 'string' && SKIN_IDS.has(s)) as SkinId[])
+    : [];
+  if (!skins.includes('classic')) skins.unshift('classic');
+  const skin = typeof r.skin === 'string' && skins.includes(r.skin as SkinId) ? (r.skin as SkinId) : 'classic';
+  const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
+  return {
+    cash: num(r.cash),
+    best: num(r.best),
+    upgrades: { engine: clampLevel(up.engine), grip: clampLevel(up.grip), nitro: clampLevel(up.nitro) },
+    skins,
+    skin,
+  };
+}
+
+export async function loadProgress(): Promise<Progress> {
+  try {
+    const text = await getStore().getItem(KEY);
+    return text ? sanitize(JSON.parse(text)) : DEFAULT_PROGRESS;
+  } catch {
+    // Native module missing or corrupt data: fall back to memory for this session.
+    store = memoryStore;
+    return DEFAULT_PROGRESS;
+  }
+}
+
+export async function saveProgress(progress: Progress): Promise<void> {
+  try {
+    await getStore().setItem(KEY, JSON.stringify(progress));
+  } catch {
+    store = memoryStore;
+    await memoryStore.setItem(KEY, JSON.stringify(progress));
+  }
+}

@@ -14,6 +14,7 @@ import Svg, {
   Text as SvgText,
 } from 'react-native-svg';
 
+import type { SkinStyle } from '../game/economy';
 import { shade, useSvgId } from './svgId';
 
 /**
@@ -49,7 +50,19 @@ function useCarIds(prefix: string) {
 
 type CarIds = ReturnType<typeof useCarIds>;
 
-function CarDefs({ ids, color, body }: { ids: CarIds; color: string; body: string }) {
+function CarDefs({
+  ids,
+  color,
+  body,
+  tail = '#ff1f1f',
+  led = '#cfe3ff',
+}: {
+  ids: CarIds;
+  color: string;
+  body: string;
+  tail?: string;
+  led?: string;
+}) {
   return (
     <Defs>
       {/* Cylindrical shading across the body */}
@@ -83,13 +96,13 @@ function CarDefs({ ids, color, body }: { ids: CarIds; color: string; body: strin
         <Stop offset="1" stopColor="#ffffff" stopOpacity={0} />
       </RadialGradient>
       <LinearGradient id={ids.tail} x1="0" y1="0" x2="0" y2="1">
-        <Stop offset="0" stopColor="#ff8a8a" />
-        <Stop offset="0.5" stopColor="#ff1f1f" />
-        <Stop offset="1" stopColor="#8b0000" />
+        <Stop offset="0" stopColor={shade(tail, 0.45)} />
+        <Stop offset="0.5" stopColor={tail} />
+        <Stop offset="1" stopColor={shade(tail, -0.55)} />
       </LinearGradient>
       <LinearGradient id={ids.head} x1="0" y1="0" x2="0" y2="1">
         <Stop offset="0" stopColor="#ffffff" />
-        <Stop offset="1" stopColor="#cfe3ff" />
+        <Stop offset="1" stopColor={led} />
       </LinearGradient>
       <LinearGradient id={ids.chrome} x1="0" y1="0" x2="1" y2="1">
         <Stop offset="0" stopColor="#f1f5f9" />
@@ -173,46 +186,87 @@ function GlassStreaks({ x1, y1, x2, y2 }: { x1: number; y1: number; x2: number; 
   );
 }
 
-function Headlight({ ids, d, led }: { ids: CarIds; d: string; led: string }) {
+function Headlight({ ids, d, led, halo = '#e0f2fe' }: { ids: CarIds; d: string; led: string; halo?: string }) {
   return (
     <G>
       <Path d={d} fill="#1e2533" stroke="#000" strokeOpacity={0.5} strokeWidth={0.5} />
       <Path d={led} stroke={`url(#${ids.head})`} strokeWidth={2} strokeLinecap="round" fill="none" />
-      <Path d={led} stroke="#e0f2fe" strokeOpacity={0.35} strokeWidth={4.5} strokeLinecap="round" fill="none" />
+      <Path d={led} stroke={halo} strokeOpacity={0.35} strokeWidth={4.5} strokeLinecap="round" fill="none" />
     </G>
   );
 }
 
 // ---------------------------------------------------------------------------
-// Player: wide-hipped sports coupe with stripes, hood scoop and a rear wing.
+// Player: wide-hipped sports coupe with stripes, hood scoop and a rear wing. Skins repaint it.
+
+const CLASSIC_SKIN: SkinStyle = {
+  body: '#e11d48',
+  stripe: '#f8fafc',
+  stripeStyle: 'twin',
+  accent: '#14161c',
+  led: '#ffffff',
+  tail: '#ff1f1f',
+  underglow: null,
+  strobes: false,
+};
+
+/** Stripes painted over the full length of the body (and the wing). */
+function Stripes({ skin, y = 0, h = 176, opacity = 1 }: { skin: SkinStyle; y?: number; h?: number; opacity?: number }) {
+  const c = skin.stripe;
+  switch (skin.stripeStyle) {
+    case 'twin':
+      return (
+        <G opacity={opacity}>
+          <Rect x={39.5} y={y} width={7} height={h} fill={c} />
+          <Rect x={53.5} y={y} width={7} height={h} fill={c} />
+          <Rect x={38.3} y={y} width={0.8} height={h} fill={c} opacity={0.7} />
+          <Rect x={60.9} y={y} width={0.8} height={h} fill={c} opacity={0.7} />
+        </G>
+      );
+    case 'single':
+      return (
+        <G opacity={opacity}>
+          <Rect x={42} y={y} width={16} height={h} fill={c} />
+          <Rect x={40.5} y={y} width={0.9} height={h} fill={skin.accent} />
+          <Rect x={58.6} y={y} width={0.9} height={h} fill={skin.accent} />
+        </G>
+      );
+    case 'side':
+      return (
+        <G opacity={opacity}>
+          <Path d={`M14 ${y + 40} L22 ${y + 30} L22 ${y + 150} L13 ${y + 160} Z`} fill={c} />
+          <Path d={`M86 ${y + 40} L78 ${y + 30} L78 ${y + 150} L87 ${y + 160} Z`} fill={c} />
+        </G>
+      );
+    default:
+      return null;
+  }
+}
 
 export const SportsCarArt = memo(function SportsCarArt({
   width,
   height,
-  color = '#e11d48',
-}: SizeProps & { color?: string }) {
+  skin = CLASSIC_SKIN,
+}: SizeProps & { skin?: SkinStyle }) {
   const ids = useCarIds('sport');
   const body =
     'M50 3 C64 3 76 6 80 14 L84 30 C86 36 86 44 85 50 C84 60 82 66 82 72 C82 84 88 96 90 108 L91 150 C91 164 84 172 70 173 L30 173 C16 172 9 164 9 150 L10 108 C12 96 18 84 18 72 C18 66 16 60 15 50 C14 44 14 36 16 30 L20 14 C24 6 36 3 50 3 Z';
+  const color = skin.body;
   const dark = shade(color, -0.55);
-  const stripe = '#f8fafc';
+  const stripe = skin.stripe;
+  const wing = skin.accent;
 
   return (
     <Svg width={width} height={height} viewBox={VB} preserveAspectRatio="none">
-      <CarDefs ids={ids} color={color} body={body} />
+      <CarDefs ids={ids} color={color} body={body} tail={skin.tail} led={skin.led} />
       <Wheels front={24} rear={118} inset={6} w={10} h={30} />
-      <Mirror x={17} y={60} color={color} />
-      <Mirror x={83} y={60} color={color} flip />
+      <Mirror x={17} y={60} color={skin.stripeStyle === 'side' ? skin.accent : color} />
+      <Mirror x={83} y={60} color={skin.stripeStyle === 'side' ? skin.accent : color} flip />
 
       <Body ids={ids} d={body}>
         {/* Roof panel, then stripes over the whole length */}
         <Path d="M28 80 C40 77 60 77 72 80 L72 110 C60 112 40 112 28 110 Z" fill={shade(color, -0.12)} />
-        <G>
-          <Rect x={39.5} y={0} width={7} height={176} fill={stripe} />
-          <Rect x={53.5} y={0} width={7} height={176} fill={stripe} />
-          <Rect x={38.3} y={0} width={0.8} height={176} fill={stripe} opacity={0.7} />
-          <Rect x={60.9} y={0} width={0.8} height={176} fill={stripe} opacity={0.7} />
-        </G>
+        <Stripes skin={skin} />
         {/* Hood bulge highlight */}
         <Ellipse cx={50} cy={30} rx={20} ry={16} fill={`url(#${ids.sheen})`} />
         <Ellipse cx={50} cy={94} rx={18} ry={14} fill={`url(#${ids.sheen})`} />
@@ -229,7 +283,7 @@ export const SportsCarArt = memo(function SportsCarArt({
       {/* Front splitter */}
       <Path d="M21 11 C34 5 66 5 79 11 L80 14 C70 10 30 10 20 14 Z" fill="#0b0d12" />
       {/* Hood scoop */}
-      <Path d="M42 26 L58 26 L56.5 41 L43.5 41 Z" fill={dark} />
+      <Path d="M42 26 L58 26 L56.5 41 L43.5 41 Z" fill={skin.stripeStyle === 'single' ? shade(stripe, -0.4) : dark} />
       <G stroke="#000" strokeOpacity={0.55} strokeWidth={1}>
         <Path d="M44 30 L56 30 M44 33.5 L56 33.5 M44.5 37 L55.5 37" />
       </G>
@@ -237,8 +291,17 @@ export const SportsCarArt = memo(function SportsCarArt({
       <Path d="M17 52 C35 48 65 48 83 52" stroke="#000" strokeOpacity={0.35} strokeWidth={0.7} fill="none" />
       <Path d="M20 132 C38 129 62 129 80 132" stroke="#000" strokeOpacity={0.35} strokeWidth={0.7} fill="none" />
 
-      <Headlight ids={ids} d="M19 17 L35 10.5 L37.5 16.5 L22 24.5 Z" led="M22.5 20 L34.5 14" />
-      <Headlight ids={ids} d="M81 17 L65 10.5 L62.5 16.5 L78 24.5 Z" led="M77.5 20 L65.5 14" />
+      <Headlight ids={ids} d="M19 17 L35 10.5 L37.5 16.5 L22 24.5 Z" led="M22.5 20 L34.5 14" halo={skin.led} />
+      <Headlight ids={ids} d="M81 17 L65 10.5 L62.5 16.5 L78 24.5 Z" led="M77.5 20 L65.5 14" halo={skin.led} />
+      {skin.strobes && (
+        // Hidden grille strobes of an unmarked interceptor.
+        <G>
+          <Rect x={39} y={6.5} width={8} height={2.6} rx={1.2} fill="#ef4444" />
+          <Rect x={53} y={6.5} width={8} height={2.6} rx={1.2} fill="#3b82f6" />
+          <Rect x={39} y={6.5} width={8} height={2.6} rx={1.2} fill="#fecaca" opacity={0.5} />
+          <Rect x={53} y={6.5} width={8} height={2.6} rx={1.2} fill="#bfdbfe" opacity={0.5} />
+        </G>
+      )}
 
       {/* Greenhouse */}
       <Path d="M23 57 C37 51 63 51 77 57 L72.5 80 C60 77 40 77 27.5 80 Z" fill={`url(#${ids.glass})`} />
@@ -247,7 +310,7 @@ export const SportsCarArt = memo(function SportsCarArt({
       <Path d="M77 61 L72.5 80 L72.5 110 L75.5 122 L78.5 118 L79.5 65 Z" fill={`url(#${ids.glassSide})`} />
       <Rect x={45} y={82} width={10} height={7} rx={2} fill={dark} />
       <Path d="M27.5 110 C40 112.5 60 112.5 72.5 110 L75.5 126 C60 130 40 130 24.5 126 Z" fill={`url(#${ids.glass})`} />
-      <G stroke="#ef4444" strokeOpacity={0.25} strokeWidth={0.5}>
+      <G stroke={skin.tail} strokeOpacity={0.25} strokeWidth={0.5}>
         <Path d="M30 116 L70 116 M29 120 L71 120 M28 124 L72 124" />
       </G>
 
@@ -262,14 +325,14 @@ export const SportsCarArt = memo(function SportsCarArt({
       {/* Rear wing */}
       <Rect x={7} y={140} width={5} height={18} rx={1.5} fill="#111318" />
       <Rect x={88} y={140} width={5} height={18} rx={1.5} fill="#111318" />
-      <Path d="M8 145 L92 145 L91 154 L9 154 Z" fill="#14161c" />
+      <Path d="M8 145 L92 145 L91 154 L9 154 Z" fill={wing} />
       <Path d="M9 145.6 L91 145.6" stroke="#ffffff" strokeOpacity={0.3} strokeWidth={1} />
-      <Rect x={39.5} y={145} width={7} height={9} fill={stripe} opacity={0.85} />
-      <Rect x={53.5} y={145} width={7} height={9} fill={stripe} opacity={0.85} />
+      {skin.stripeStyle !== 'side' && <Stripes skin={skin} y={145} h={9} opacity={0.85} />}
+      {skin.stripeStyle === 'side' && <Path d="M9 152.5 L91 152.5" stroke={stripe} strokeWidth={1.4} />}
 
       {/* Light bar + diffuser + exhausts */}
       <Path d="M15 164 L85 164 L83 169 L17 169 Z" fill={`url(#${ids.tail})`} />
-      <Path d="M18 166.3 L82 166.3" stroke="#ffd0d0" strokeWidth={0.9} />
+      <Path d="M18 166.3 L82 166.3" stroke={shade(skin.tail, 0.7)} strokeWidth={0.9} />
       <Path d="M24 170 L76 170 L74 175 L26 175 Z" fill="#0b0d12" />
       <Ellipse cx={42} cy={172} rx={3} ry={1.8} fill={`url(#${ids.chrome})`} />
       <Ellipse cx={58} cy={172} rx={3} ry={1.8} fill={`url(#${ids.chrome})`} />

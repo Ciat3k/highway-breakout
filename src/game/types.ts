@@ -1,6 +1,7 @@
 export type HazardKind = 'cone' | 'barrier' | 'car' | 'oil' | 'works';
 export type PickupKind = 'nitro' | 'shield' | 'bonus';
-export type ObstacleKind = HazardKind | PickupKind;
+export type CollectKind = PickupKind | 'coin';
+export type ObstacleKind = HazardKind | CollectKind;
 
 /** One reusable obstacle in the fixed-size pool simulated on the UI thread. */
 export interface ObstacleSlot {
@@ -60,10 +61,17 @@ export interface HudState {
   /** Remaining nitro fraction (0 = off). */
   nitro: number;
   brakeReady: boolean;
+  /** Coins picked up this run. */
+  coins: number;
 }
 
 export interface RunResult {
+  /** Increases every run, so a result is only paid out once. */
+  id: number;
   distance: number;
   maxKmh: number;
   newBest: boolean;
+  coins: number;
+  /** Number of "CZYSTA JAZDA" bonuses earned. */
+  cleanStreaks: number;
 }

@@ -18,7 +18,8 @@ export type SoundEffect =
   | 'shield'
   | 'shieldbreak'
   | 'levelup'
-  | 'brake';
+  | 'brake'
+  | 'coin';
 
 const EFFECTS: Record<SoundEffect, { source: number; volume: number; voices: number }> = {
   crash: { source: require('../../assets/sounds/crash.wav'), volume: 1, voices: 2 },
@@ -34,6 +35,7 @@ const EFFECTS: Record<SoundEffect, { source: number; volume: number; voices: num
   shieldbreak: { source: require('../../assets/sounds/shieldbreak.wav'), volume: 0.9, voices: 1 },
   levelup: { source: require('../../assets/sounds/levelup.wav'), volume: 0.75, voices: 1 },
   brake: { source: require('../../assets/sounds/brake.wav'), volume: 0.7, voices: 1 },
+  coin: { source: require('../../assets/sounds/coin.wav'), volume: 0.45, voices: 3 },
 };
 
 const ENGINE_SOURCE = require('../../assets/sounds/engine.wav');

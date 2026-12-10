@@ -3,7 +3,7 @@ import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reani
 
 import { Glow, SoftShadow } from '../art/Glow';
 import { OilSlickArt, RoadworksArt, WORKS_LAMPS } from '../art/Hazards';
-import { PICKUP_COLORS, PickupArt } from '../art/Pickups';
+import { CoinArt, PICKUP_COLORS, PickupArt } from '../art/Pickups';
 import { BarrierArt, ConeArt, TrafficCarArt, type TrafficVariant } from '../art/Vehicles';
 import { OBSTACLE_POOL_KINDS, obstacleSize } from '../game/constants';
 import type { GameLayout, ObstacleKind, ObstacleSlot } from '../game/types';
@@ -59,6 +59,12 @@ export function Obstacle({ index, kind, layout, obstacles, elapsed }: ObstaclePr
     return { opacity: on ? 1 : 0 };
   });
 
+  // Coins spin around their vertical axis.
+  const spinStyle = useAnimatedStyle(() => {
+    const c = Math.cos(elapsed.value * 5 + index * 0.6);
+    return { transform: [{ scaleX: Math.max(0.12, Math.abs(c)) }] };
+  });
+
   // Power-ups bob and pulse so they read as collectable, not as hazards.
   const bobStyle = useAnimatedStyle(() => {
     const t = elapsed.value * 4 + index;
@@ -108,6 +114,16 @@ export function Obstacle({ index, kind, layout, obstacles, elapsed }: ObstaclePr
               );
             }),
           )}
+        </>
+      )}
+      {kind === 'coin' && (
+        <>
+          <View style={[styles.abs, { left: -w * 0.5, top: -w * 0.5 }]}>
+            <Glow width={w * 2} height={w * 2} color="#facc15" intensity={0.45} />
+          </View>
+          <Animated.View style={spinStyle}>
+            <CoinArt size={w} />
+          </Animated.View>
         </>
       )}
       {(kind === 'nitro' || kind === 'shield' || kind === 'bonus') && (

@@ -4,18 +4,20 @@ import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 import { Glow, SoftShadow } from '../art/Glow';
 import { HeadlightBeams } from '../art/HeadlightBeams';
 import { SportsCarArt } from '../art/Vehicles';
-import { JUMP_DURATION, NITRO_SEC, SKID_SEC } from '../game/constants';
+import type { SkinStyle } from '../game/economy';
+import { JUMP_DURATION } from '../game/constants';
 import type { GameLayout } from '../game/types';
 import type { GameSharedState } from '../game/useGameEngine';
 
 interface PlayerCarProps {
   game: GameSharedState;
   layout: GameLayout;
+  skin: SkinStyle;
 }
 
 /** The getaway car: slides between lanes, tilts while steering and hops on jump. */
-export function PlayerCar({ game, layout: L }: PlayerCarProps) {
-  const { playerX, lane, jumpT, invulnT, elapsed, skidT, spinDir, nitroT, shield, brakeT } = game;
+export function PlayerCar({ game, layout: L, skin }: PlayerCarProps) {
+  const { playerX, lane, jumpT, invulnT, elapsed, skidT, spinDir, nitroT, shield, brakeT, stats } = game;
   const beamW = L.carW * 2.1;
   const beamH = L.carH * 2.3;
 
@@ -23,7 +25,7 @@ export function PlayerCar({ game, layout: L }: PlayerCarProps) {
     const x = L.roadLeft + (playerX.value + 0.5) * L.laneW - L.carW / 2;
     const jumpPhase = jumpT.value > 0 ? 1 - jumpT.value / JUMP_DURATION : 0;
     const lift = Math.sin(jumpPhase * Math.PI);
-    const skid = skidT.value > 0 ? 1 - skidT.value / SKID_SEC : 0;
+    const skid = skidT.value > 0 ? 1 - skidT.value / stats.value.skidSec : 0;
     // Full spin on an oil slick (ease-out), otherwise a small lean into the turn.
     const tilt =
       skidT.value > 0
@@ -45,7 +47,7 @@ export function PlayerCar({ game, layout: L }: PlayerCarProps) {
     const x = L.roadLeft + (playerX.value + 0.5) * L.laneW - L.carW / 2;
     const jumpPhase = jumpT.value > 0 ? 1 - jumpT.value / JUMP_DURATION : 0;
     const lift = Math.sin(jumpPhase * Math.PI);
-    const skid = skidT.value > 0 ? 1 - skidT.value / SKID_SEC : 0;
+    const skid = skidT.value > 0 ? 1 - skidT.value / stats.value.skidSec : 0;
     // Full spin on an oil slick (ease-out), otherwise a small lean into the turn.
     const tilt =
       skidT.value > 0
@@ -75,7 +77,7 @@ export function PlayerCar({ game, layout: L }: PlayerCarProps) {
   const flameStyle = useAnimatedStyle(() => {
     const on = nitroT.value > 0;
     // Fade in fast, fade out over the last 0.3 s.
-    const k = Math.min(1, nitroT.value / 0.3, (NITRO_SEC - nitroT.value) / 0.08);
+    const k = Math.min(1, nitroT.value / 0.3, (stats.value.nitroSec - nitroT.value) / 0.08);
     const flicker = 0.75 + 0.25 * Math.sin(elapsed.value * 61) * Math.sin(elapsed.value * 23);
     return { opacity: on ? k : 0, transform: [{ scaleY: on ? flicker * k : 0.01 }] };
   });
@@ -96,6 +98,12 @@ export function PlayerCar({ game, layout: L }: PlayerCarProps) {
         <View style={{ position: 'absolute', left: (L.carW - beamW) / 2, top: -beamH + L.carH * 0.08 }}>
           <HeadlightBeams width={beamW} height={beamH} intensity={0.3} />
         </View>
+        {skin.underglow && (
+          // Neon underglow of the skin.
+          <View style={{ position: 'absolute', left: -L.carW * 0.45, top: -L.carH * 0.1 }}>
+            <Glow width={L.carW * 1.9} height={L.carH * 1.2} color={skin.underglow} intensity={0.9} />
+          </View>
+        )}
         <Animated.View style={[{ position: 'absolute', left: -L.carW * 0.4, top: L.carH * 0.82, width: L.carW * 1.8, height: L.carH * 0.5 }, brakeStyle]}>
           <Glow width={L.carW * 1.8} height={L.carH * 0.5} color="#ff2020" intensity={0.9} />
         </Animated.View>
@@ -123,7 +131,7 @@ export function PlayerCar({ game, layout: L }: PlayerCarProps) {
             <Glow width={L.carW * 2.4} height={L.carH * 0.8} color="#ff8a00" intensity={0.6} />
           </Animated.View>
         </View>
-        <SportsCarArt width={L.carW} height={L.carH} />
+        <SportsCarArt width={L.carW} height={L.carH} skin={skin} />
         <Animated.View
           style={[styles.bubble, { left: (L.carW - bubble) / 2, top: (L.carH - bubble) / 2, width: bubble, height: bubble, borderRadius: bubble / 2 }, shieldStyle]}
         />

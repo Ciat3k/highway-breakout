@@ -11,7 +11,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 import {
   BASE_SPEED,
   BONUS_METERS,
-  BRAKE_COOLDOWN,
+  COIN_TRAIL_CHANCE,
   BRAKE_FACTOR,
   BRAKE_GAP_PENALTY,
   BRAKE_SEC,
@@ -24,32 +24,24 @@ import {
   GAP_RECOVERY_PER_SEC,
   HIT_GAP_PENALTY,
   HIT_INVULNERABLE_SEC,
-  HIT_SLOW_SEC,
   HIT_SLOWDOWN,
   HUD_INTERVAL_SEC,
   JUMP_COOLDOWN,
   JUMP_DURATION,
-  LANE_CHANGE_MS,
   LANE_COUNT,
   LANE_SIGNAL_SEC,
   LEVEL_METERS,
   MAX_LEVEL,
-  MAX_SPEED,
   NITRO_BOOST,
-  NITRO_GAP_BONUS,
-  NITRO_SEC,
   OIL_AFTER_M,
   OIL_CHANCE,
-  OIL_GAP_PENALTY,
   PICKUP_AFTER_M,
   PICKUP_CHANCE,
   POLICE_CREEP_BASE,
   POLICE_CREEP_PER_LEVEL,
   PX_PER_METER,
   SHIELD_INVULNERABLE_SEC,
-  SKID_SEC,
   SKID_SLOW_SEC,
-  SPEED_PER_METER,
   TRAFFIC_LANE_CHANGE_CHANCE,
   TRAFFIC_MIN_SPEED_F,
   WORKS_AFTER_M,
@@ -58,7 +50,9 @@ import {
   createObstaclePool,
   isPickup,
   obstacleSize,
+  speedAt,
 } from './constants';
+import { computeStats, STOCK_UPGRADES, type CarStats } from './economy';
 import {
   GameStatus,
   type GameLayout,
@@ -103,6 +97,8 @@ export interface GameSharedState {
   shield: SharedValue<number>;
   /** Remaining brake time in seconds. */
   brakeT: SharedValue<number>;
+  /** Handling numbers from the garage upgrades. */
+  stats: SharedValue<CarStats>;
   roadOffset: SharedValue<number>;
   elapsed: SharedValue<number>;
   obstacles: SharedValue<ObstacleSlot[]>;
@@ -141,6 +137,8 @@ export type GameEventType =
   | 'shield'
   /** value: metres added */
   | 'bonus'
+  /** value: coins this run */
+  | 'coin'
   /** value: new level */
   | 'levelUp'
   | 'clean'
@@ -159,6 +157,7 @@ const INITIAL_HUD: HudState = {
   shield: false,
   nitro: 0,
   brakeReady: true,
+  coins: 0,
 };
 
 function pickHazard(distanceM: number, level: number): ObstacleKind {
@@ -223,14 +222,34 @@ const PICK_NONE = 0;
 const PICK_NITRO = 1;
 const PICK_SHIELD = 2;
 const PICK_BONUS = 3;
+const PICK_COIN = 4;
 
-export function useGameEngine(layout: GameLayout, onEvent?: GameEventHandler) {
+export interface EngineOptions {
+  /** Upgrade-derived handling; applied from the next frame. */
+  stats?: CarStats;
+  /** Saved record, used to flag a new best. */
+  best?: number;
+  onEvent?: GameEventHandler;
+}
+
+const STOCK_STATS = computeStats(STOCK_UPGRADES);
+
+export function useGameEngine(layout: GameLayout, { stats = STOCK_STATS, best = 0, onEvent }: EngineOptions = {}) {
   // Worklets need a stable JS function to call back into; it forwards to the latest handler.
   const eventRef = useRef(onEvent);
   useEffect(() => {
     eventRef.current = onEvent;
   }, [onEvent]);
   const emit = useCallback((type: GameEventType, value: number) => eventRef.current?.(type, value), []);
+
+  const statsSV = useSharedValue(stats);
+  useEffect(() => {
+    statsSV.set(stats);
+  }, [stats, statsSV]);
+  const bestRef = useRef(best);
+  useEffect(() => {
+    bestRef.current = best;
+  }, [best]);
 
   const layoutSV = useSharedValue(layout);
   useEffect(() => {
@@ -271,6 +290,8 @@ export function useGameEngine(layout: GameLayout, onEvent?: GameEventHandler) {
   const hitKind = useSharedValue(HIT_NONE);
   const pickKind = useSharedValue(PICK_NONE);
   const smashed = useSharedValue(0);
+  const coins = useSharedValue(0);
+  const cleanStreaks = useSharedValue(0);
   const rowSpace = useSharedValue(0);
   const skidT = useSharedValue(0);
   const spinDir = useSharedValue(1);
@@ -278,18 +299,21 @@ export function useGameEngine(layout: GameLayout, onEvent?: GameEventHandler) {
 
   const [hud, setHud] = useState<HudState>(INITIAL_HUD);
   const [phase, setPhase] = useState<GamePhase>('ready');
-  const [result, setResult] = useState<RunResult>({ distance: 0, maxKmh: 0, newBest: false });
-  const [best, setBest] = useState(0);
-  const bestRef = useRef(0);
+  const [result, setResult] = useState<RunResult>({
+    id: 0,
+    distance: 0,
+    maxKmh: 0,
+    newBest: false,
+    coins: 0,
+    cleanStreaks: 0,
+  });
+  const runId = useRef(0);
 
   const onStarted = useCallback(() => setPhase('running'), []);
-  const onGameOver = useCallback((distanceM: number, maxKmh: number) => {
+  const onGameOver = useCallback((distanceM: number, maxKmh: number, coinCount: number, streaks: number) => {
     const newBest = distanceM > bestRef.current;
-    if (newBest) {
-      bestRef.current = distanceM;
-      setBest(distanceM);
-    }
-    setResult({ distance: distanceM, maxKmh, newBest });
+    runId.current += 1;
+    setResult({ id: runId.current, distance: distanceM, maxKmh, newBest, coins: coinCount, cleanStreaks: streaks });
     setPhase('over');
     eventRef.current?.('gameover', distanceM);
   }, []);
@@ -305,6 +329,7 @@ export function useGameEngine(layout: GameLayout, onEvent?: GameEventHandler) {
     if (status.value !== GameStatus.Running) return;
 
     const L = layoutSV.value;
+    const S = statsSV.value;
 
     // Timers.
     jumpT.value = Math.max(0, jumpT.value - dt);
@@ -325,13 +350,13 @@ export function useGameEngine(layout: GameLayout, onEvent?: GameEventHandler) {
 
     // Speed ramps up with distance; crashes and brakes slow down, nitro boosts.
     // The actual speed eases towards the target so every change reads smoothly.
-    const base = Math.min(MAX_SPEED, BASE_SPEED + distance.value * SPEED_PER_METER);
+    const base = speedAt(distance.value, S.speedMul);
     let factor = 1;
     if (slowT.value > 0) factor *= HIT_SLOWDOWN;
     if (brakeT.value > 0) factor *= BRAKE_FACTOR;
     if (nitroT.value > 0) factor *= NITRO_BOOST;
     const target = base * factor;
-    const rate = target < speedSV.value ? 9 : 2.5;
+    const rate = target < speedSV.value ? 9 : S.recoverRate;
     speedSV.value += (target - speedSV.value) * Math.min(1, dt * rate);
     const speed = speedSV.value;
     if (speed > maxSpeed.value) maxSpeed.value = speed;
@@ -350,6 +375,7 @@ export function useGameEngine(layout: GameLayout, onEvent?: GameEventHandler) {
     if (cleanBonusT.value >= CLEAN_BONUS_SEC) {
       cleanBonusT.value = 0;
       policeGap.value = Math.min(1, policeGap.value + CLEAN_BONUS_GAP);
+      cleanStreaks.value += 1;
       scheduleOnRN(emit, 'clean', 0);
     }
     policeVis.value += (policeGap.value - policeVis.value) * Math.min(1, dt * 2.4);
@@ -410,6 +436,16 @@ export function useGameEngine(layout: GameLayout, onEvent?: GameEventHandler) {
         if (distM > PICKUP_AFTER_M && Math.random() < PICKUP_CHANCE) {
           const i = findSlot(arr, pickPickup(hasShield), false);
           if (i !== -1) placeSlot(arr[i], freeLane, y0 + L.carH * 0.6);
+        }
+        // Coin trail along the open lane, ahead of (above) any power-up.
+        if (Math.random() < COIN_TRAIL_CHANCE) {
+          const count = 3 + Math.floor(Math.random() * 3);
+          const step = L.laneW * 0.42;
+          for (let c = 0; c < count; c++) {
+            const i = findSlot(arr, 'coin', false);
+            if (i === -1) break;
+            placeSlot(arr[i], freeLane, y0 - L.carH * 0.2 - c * step);
+          }
         }
       }
 
@@ -506,6 +542,11 @@ export function useGameEngine(layout: GameLayout, onEvent?: GameEventHandler) {
 
         if (isPickup(o.kind)) {
           o.active = false;
+          if (o.kind === 'coin') {
+            coins.value += 1;
+            if (pickKind.value === PICK_NONE) pickKind.value = PICK_COIN;
+            continue;
+          }
           pickKind.value = o.kind === 'nitro' ? PICK_NITRO : o.kind === 'shield' ? PICK_SHIELD : PICK_BONUS;
           continue;
         }
@@ -547,8 +588,8 @@ export function useGameEngine(layout: GameLayout, onEvent?: GameEventHandler) {
     // Power-ups.
     const picked = pickKind.value;
     if (picked === PICK_NITRO) {
-      nitroT.value = NITRO_SEC;
-      policeGap.value = Math.min(1, policeGap.value + NITRO_GAP_BONUS);
+      nitroT.value = S.nitroSec;
+      policeGap.value = Math.min(1, policeGap.value + S.nitroGapBonus);
       shakeT.value = Math.max(shakeT.value, 0.12);
       scheduleOnRN(emit, 'nitro', 0);
     } else if (picked === PICK_SHIELD) {
@@ -557,6 +598,8 @@ export function useGameEngine(layout: GameLayout, onEvent?: GameEventHandler) {
     } else if (picked === PICK_BONUS) {
       distance.value += BONUS_METERS;
       scheduleOnRN(emit, 'bonus', BONUS_METERS);
+    } else if (picked === PICK_COIN) {
+      scheduleOnRN(emit, 'coin', coins.value);
     }
     if (smashed.value) {
       hitAge.value = 0;
@@ -573,8 +616,8 @@ export function useGameEngine(layout: GameLayout, onEvent?: GameEventHandler) {
       shakeT.value = 0.2;
       scheduleOnRN(emit, 'shieldBreak', 0);
     } else if (kindHit === HIT_OIL) {
-      policeGap.value -= OIL_GAP_PENALTY;
-      skidT.value = SKID_SEC;
+      policeGap.value -= S.oilPenalty;
+      skidT.value = S.skidSec;
       slowT.value = SKID_SLOW_SEC;
       shakeT.value = 0.2;
       cleanT.value = 0;
@@ -584,7 +627,7 @@ export function useGameEngine(layout: GameLayout, onEvent?: GameEventHandler) {
       spinDir.value = dir;
       lane.value = lane.value + dir;
       playerX.value = withTiming(lane.value, {
-        duration: SKID_SEC * 600,
+        duration: S.skidSec * 600,
         easing: Easing.inOut(Easing.quad),
       });
       scheduleOnRN(emit, 'skid', 0);
@@ -592,7 +635,7 @@ export function useGameEngine(layout: GameLayout, onEvent?: GameEventHandler) {
       const works = kindHit === HIT_WORKS;
       policeGap.value -= works ? WORKS_GAP_PENALTY : HIT_GAP_PENALTY;
       invulnT.value = HIT_INVULNERABLE_SEC;
-      slowT.value = HIT_SLOW_SEC;
+      slowT.value = S.hitSlowSec;
       shakeT.value = works ? 0.6 : 0.45;
       hitAge.value = 0;
       cleanT.value = 0;
@@ -615,6 +658,8 @@ export function useGameEngine(layout: GameLayout, onEvent?: GameEventHandler) {
         onGameOver,
         Math.floor(distance.value),
         Math.round((maxSpeed.value / PX_PER_METER) * 3.6),
+        coins.value,
+        cleanStreaks.value,
       );
     }
 
@@ -629,8 +674,9 @@ export function useGameEngine(layout: GameLayout, onEvent?: GameEventHandler) {
         jumpCharge: 1 - jumpCd.value / JUMP_COOLDOWN,
         level: level.value,
         shield: shield.value > 0,
-        nitro: nitroT.value / NITRO_SEC,
+        nitro: nitroT.value / S.nitroSec,
         brakeReady: brakeCd.value <= 0,
+        coins: coins.value,
       });
     }
   });
@@ -643,7 +689,7 @@ export function useGameEngine(layout: GameLayout, onEvent?: GameEventHandler) {
     lane.set(next);
     scheduleOnRN(emit, 'swish', 0);
     playerX.set(withTiming(next, {
-      duration: LANE_CHANGE_MS,
+      duration: statsSV.value.laneChangeMs,
       easing: Easing.out(Easing.cubic),
     }));
   };
@@ -662,7 +708,7 @@ export function useGameEngine(layout: GameLayout, onEvent?: GameEventHandler) {
     if (status.value !== GameStatus.Running || skidT.value > 0) return;
     if (brakeCd.value > 0 || nitroT.value > 0) return;
     brakeT.set(BRAKE_SEC);
-    brakeCd.set(BRAKE_COOLDOWN);
+    brakeCd.set(statsSV.value.brakeCooldown);
     policeGap.set(Math.max(0.02, policeGap.value - BRAKE_GAP_PENALTY));
     scheduleOnRN(emit, 'brake', 0);
   };
@@ -704,6 +750,8 @@ export function useGameEngine(layout: GameLayout, onEvent?: GameEventHandler) {
     shakeT.set(0);
     hitAge.set(99);
     skidT.set(0);
+    coins.set(0);
+    cleanStreaks.set(0);
     obstacles.set(createObstaclePool());
     setHud(INITIAL_HUD);
     setPhase('running');
@@ -713,6 +761,7 @@ export function useGameEngine(layout: GameLayout, onEvent?: GameEventHandler) {
     status, lane, playerX, policeX, policeGap, policeVis, jumpT, jumpCd, invulnT, slowT,
     brakeT, brakeCd, nitroT, shield, cleanT, cleanBonusT, level, dangerArmed,
     distance, roadOffset, nextSpawn, hudTimer, obstacles, speedSV, maxSpeed, shakeT, hitAge, skidT,
+    coins, cleanStreaks,
   ]);
 
   const shared: GameSharedState = {
@@ -736,6 +785,7 @@ export function useGameEngine(layout: GameLayout, onEvent?: GameEventHandler) {
     nitroT,
     shield,
     brakeT,
+    stats: statsSV,
     roadOffset,
     elapsed,
     obstacles,
@@ -743,5 +793,5 @@ export function useGameEngine(layout: GameLayout, onEvent?: GameEventHandler) {
 
   const controls: GameControls = { moveLane, jump, brake, start, restart };
 
-  return { shared, controls, hud, phase, result, best };
+  return { shared, controls, hud, phase, result };
 }

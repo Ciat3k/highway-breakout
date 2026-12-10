@@ -55,3 +55,29 @@ export function PickupArt({ kind, size }: { kind: PickupKind; size: number }) {
     </Svg>
   );
 }
+
+/** Gold coin, face-on; the view squashes it horizontally to fake a spin. */
+export function CoinArt({ size }: { size: number }) {
+  const id = useSvgId('coin');
+  return (
+    <Svg width={size} height={size} viewBox="0 0 100 100">
+      <Defs>
+        <RadialGradient id={id} cx="38%" cy="32%" r="72%">
+          <Stop offset="0" stopColor="#fef9c3" />
+          <Stop offset="0.5" stopColor="#facc15" />
+          <Stop offset="1" stopColor="#a16207" />
+        </RadialGradient>
+      </Defs>
+      <Circle cx={50} cy={50} r={46} fill="#854d0e" />
+      <Circle cx={50} cy={47} r={44} fill={`url(#${id})`} />
+      <Circle cx={50} cy={47} r={33} fill="none" stroke="#a16207" strokeWidth={4} />
+      <Path
+        d="M58 33 C54 29 42 29 41 37 C40 45 60 44 59 54 C58 63 44 63 40 58 M50 25 L50 69"
+        stroke="#854d0e"
+        strokeWidth={7}
+        strokeLinecap="round"
+        fill="none"
+      />
+    </Svg>
+  );
+}

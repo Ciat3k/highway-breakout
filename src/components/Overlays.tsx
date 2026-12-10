@@ -13,7 +13,9 @@ import Animated, {
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
 import { useSvgId } from '../art/svgId';
+import type { RunReward } from '../game/economy';
 import type { RunResult } from '../game/types';
+import { CashPill } from './Garage';
 
 function Backdrop() {
   const id = useSvgId('bd');
@@ -71,12 +73,33 @@ function Hint({ icon, text }: { icon: string; text: string }) {
   );
 }
 
-/** Start screen; touches pass through to the gesture layer underneath. */
-export function ReadyOverlay({ best }: { best: number }) {
+function GarageButton({ cash, onPress }: { cash: number; onPress: () => void }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel="Garaż i ulepszenia"
+      style={({ pressed }) => [styles.garageBtn, pressed && styles.garageBtnPressed]}
+    >
+      <Text style={styles.garageText}>GARAŻ</Text>
+      <CashPill cash={cash} />
+    </Pressable>
+  );
+}
+
+interface ReadyProps {
+  best: number;
+  cash: number;
+  onStart: () => void;
+  onGarage: () => void;
+}
+
+/** Start screen: tap anywhere to drive, or open the garage. */
+export function ReadyOverlay({ best, cash, onStart, onGarage }: ReadyProps) {
   const top = useTitleSize(7, 56);
   const bottom = useTitleSize(8, 50);
   return (
-    <View style={[StyleSheet.absoluteFill, styles.center]} pointerEvents="none">
+    <Pressable style={[StyleSheet.absoluteFill, styles.center]} onPress={onStart} accessibilityLabel="Start">
       <Backdrop />
       <Animated.View entering={FadeIn.duration(500)} style={styles.logo}>
         <Text
@@ -97,19 +120,19 @@ export function ReadyOverlay({ best }: { best: number }) {
         <Text style={styles.tagline}>Uciekaj. Nie daj się złapać.</Text>
       </Animated.View>
 
-      <View style={styles.hints}>
+      <View style={styles.hints} pointerEvents="none">
         <Hint icon="⇆" text="Przesuń w bok, aby zmienić pas" />
-        <Hint icon="↑" text="Przesuń w górę lub stuknij, aby przeskoczyć" />
-        <Hint icon="↓" text="Przesuń w dół, aby przyhamować" />
+        <Hint icon="↕" text="W górę lub stuknij: skok · w dół: hamowanie" />
         <Hint icon="!" text="Uderzenia i olej przybliżają radiowóz, czysta jazda go oddala" />
-        <Hint icon="★" text="Zbieraj NITRO, TARCZĘ i BONUS na wolnym pasie" />
+        <Hint icon="●" text="Zbieraj monety i power-upy, ulepszaj auto w garażu" />
       </View>
 
       <Pulse>
         <Text style={styles.cta}>STUKNIJ, ABY UCIEC</Text>
       </Pulse>
       {best > 0 && <Text style={styles.bestSmall}>Rekord: {best.toLocaleString('pl-PL')} m</Text>}
-    </View>
+      <GarageButton cash={cash} onPress={onGarage} />
+    </Pressable>
   );
 }
 
@@ -164,11 +187,14 @@ function StatRow({ label, value }: { label: string; value: string }) {
 
 interface GameOverProps {
   result: RunResult;
+  reward: RunReward;
   best: number;
+  cash: number;
   onRestart: () => void;
+  onGarage: () => void;
 }
 
-export function GameOverOverlay({ result, best, onRestart }: GameOverProps) {
+export function GameOverOverlay({ result, reward, best, cash, onRestart, onGarage }: GameOverProps) {
   return (
     <View style={[StyleSheet.absoluteFill, styles.center]}>
       <Backdrop />
@@ -190,15 +216,25 @@ export function GameOverOverlay({ result, best, onRestart }: GameOverProps) {
         <View style={styles.divider} />
         <StatRow label="Prędkość maks." value={`${result.maxKmh} km/h`} />
         <StatRow label="Rekord" value={`${best.toLocaleString('pl-PL')} m`} />
+        <View style={styles.divider} />
+        <StatRow label={`Monety (${result.coins})`} value={`+${reward.coins}`} />
+        <StatRow label="Premia za dystans" value={`+${reward.distanceBonus}`} />
+        {reward.cleanBonus > 0 && <StatRow label="Czysta jazda" value={`+${reward.cleanBonus}`} />}
+        {reward.recordBonus > 0 && <StatRow label="Nowy rekord" value={`+${reward.recordBonus}`} />}
+        <View style={styles.totalRow}>
+          <Text style={styles.totalLabel}>ZAROBIONE</Text>
+          <Text style={styles.totalValue}>+{reward.total}</Text>
+        </View>
       </Animated.View>
 
-      <Animated.View entering={FadeIn.delay(400).duration(400)}>
+      <Animated.View entering={FadeIn.delay(400).duration(400)} style={styles.center}>
         <Pressable
           onPress={onRestart}
           style={({ pressed }) => [styles.button, pressed && styles.buttonPressed]}
         >
           <Text style={styles.buttonText}>JESZCZE RAZ</Text>
         </Pressable>
+        <GarageButton cash={cash} onPress={onGarage} />
       </Animated.View>
     </View>
   );
@@ -282,14 +318,14 @@ const styles = StyleSheet.create({
     backgroundColor: '#facc15',
   },
   badgeText: { color: '#422006', fontSize: 12, fontWeight: '900', letterSpacing: 1 },
-  bigScore: { color: '#f8fafc', fontSize: 50, fontWeight: '900', fontStyle: 'italic', fontVariant: ['tabular-nums'] },
+  bigScore: { color: '#f8fafc', fontSize: 44, fontWeight: '900', fontStyle: 'italic', fontVariant: ['tabular-nums'] },
   bigUnit: { fontSize: 22, color: '#cbd5e1' },
-  divider: { alignSelf: 'stretch', height: 1, backgroundColor: 'rgba(148,163,184,0.2)', marginVertical: 12 },
-  statRow: { alignSelf: 'stretch', flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 4 },
-  statLabel: { color: '#94a3b8', fontSize: 15 },
-  statValue: { color: '#f8fafc', fontSize: 15, fontWeight: '800' },
+  divider: { alignSelf: 'stretch', height: 1, backgroundColor: 'rgba(148,163,184,0.2)', marginVertical: 8 },
+  statRow: { alignSelf: 'stretch', flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 2 },
+  statLabel: { color: '#94a3b8', fontSize: 14 },
+  statValue: { color: '#f8fafc', fontSize: 14, fontWeight: '800' },
   button: {
-    marginTop: 26,
+    marginTop: 18,
     paddingVertical: 16,
     paddingHorizontal: 46,
     borderRadius: 999,
@@ -301,6 +337,30 @@ const styles = StyleSheet.create({
     shadowRadius: 16,
     elevation: 8,
   },
+  totalRow: {
+    alignSelf: 'stretch',
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: 6,
+  },
+  totalLabel: { color: '#fde047', fontSize: 14, fontWeight: '900', letterSpacing: 1.5 },
+  totalValue: { color: '#fde047', fontSize: 22, fontWeight: '900', fontStyle: 'italic', fontVariant: ['tabular-nums'] },
+  garageBtn: {
+    marginTop: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 9,
+    paddingLeft: 18,
+    paddingRight: 9,
+    borderRadius: 999,
+    backgroundColor: 'rgba(15,23,42,0.92)',
+    borderWidth: 1,
+    borderColor: 'rgba(148,163,184,0.35)',
+  },
+  garageBtnPressed: { opacity: 0.8 },
+  garageText: { color: '#f8fafc', fontSize: 15, fontWeight: '900', fontStyle: 'italic', letterSpacing: 2 },
   buttonPressed: { transform: [{ translateY: 2 }], borderBottomWidth: 2 },
   buttonText: { color: '#052e16', fontSize: 19, fontWeight: '900', fontStyle: 'italic', letterSpacing: 1.5 },
 });

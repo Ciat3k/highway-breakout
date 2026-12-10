@@ -5,9 +5,17 @@ export const LANE_COUNT = 3;
 // Speed and distance (pixels per second / pixels per metre).
 export const PX_PER_METER = 20;
 export const BASE_SPEED = 320;
-export const MAX_SPEED = 960;
-/** Extra px/s gained for every metre travelled. */
-export const SPEED_PER_METER = 0.55;
+export const MAX_SPEED = 900;
+/**
+ * Speed eases towards MAX_SPEED: about 30 % of the way after 600 m, 55 % after 1.5 km,
+ * 80 % after 3 km. (It used to be linear and reached top speed after ~1.2 km.)
+ */
+export const SPEED_CURVE_M = 1900;
+
+export function speedAt(distanceM: number, mul: number): number {
+  'worklet';
+  return (BASE_SPEED + (MAX_SPEED - BASE_SPEED) * (1 - Math.exp(-distanceM / SPEED_CURVE_M))) * mul;
+}
 
 // Controls.
 export const LANE_CHANGE_MS = 140;
@@ -63,6 +71,9 @@ export const TRAFFIC_MIN_SPEED_F = 0.86;
 export const LANE_SIGNAL_SEC = 0.55;
 export const TRAFFIC_LANE_CHANGE_CHANCE = 0.25;
 
+// Coins: short trails in the open lane.
+export const COIN_TRAIL_CHANCE = 0.5;
+
 // Spawning.
 export const FIRST_SPAWN_PX = 420;
 export const DOUBLE_ROW_AFTER_M = 120;
@@ -84,11 +95,12 @@ const POOL_KINDS: ObstacleKind[] = [
   'nitro', 'nitro',
   'shield', 'shield',
   'bonus', 'bonus',
+  'coin', 'coin', 'coin', 'coin', 'coin', 'coin', 'coin', 'coin', 'coin', 'coin', 'coin', 'coin',
 ];
 
 export function isPickup(kind: ObstacleKind): boolean {
   'worklet';
-  return kind === 'nitro' || kind === 'shield' || kind === 'bonus';
+  return kind === 'nitro' || kind === 'shield' || kind === 'bonus' || kind === 'coin';
 }
 
 export function createObstaclePool(): ObstacleSlot[] {
@@ -130,6 +142,8 @@ export function obstacleSize(kind: ObstacleKind, layout: GameLayout): { w: numbe
       return { w: layout.laneW * 0.66, h: layout.laneW * 0.5 };
     case 'works':
       return { w: layout.laneW * 0.92, h: layout.carH * 1.7 };
+    case 'coin':
+      return { w: layout.laneW * 0.3, h: layout.laneW * 0.3 };
     case 'nitro':
     case 'shield':
     case 'bonus':
