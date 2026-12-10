@@ -110,7 +110,15 @@ const HIT_CRASH = 1;
 const HIT_WORKS = 2;
 const HIT_OIL = 3;
 
-export function useGameEngine(layout: GameLayout) {
+/** Sound cues the engine emits; the screen maps them to actual audio. */
+export type GameSound = 'crash' | 'skid' | 'jump' | 'swish' | 'start' | 'gameover';
+
+export function useGameEngine(layout: GameLayout, onSound?: (sound: GameSound) => void) {
+  // Worklets need a stable JS function to call back into; it forwards to the latest handler.
+  const soundRef = useRef(onSound);
+  soundRef.current = onSound;
+  const emitSound = useCallback((sound: GameSound) => soundRef.current?.(sound), []);
+
   const layoutSV = useSharedValue(layout);
   useEffect(() => {
     layoutSV.value = layout;
@@ -158,6 +166,7 @@ export function useGameEngine(layout: GameLayout) {
     }
     setResult({ distance: distanceM, maxKmh, newBest });
     setPhase('over');
+    soundRef.current?.('gameover');
   }, []);
 
   useFrameCallback((frame) => {
@@ -281,6 +290,7 @@ export function useGameEngine(layout: GameLayout) {
     const kindHit = hitKind.value;
     const hit = kindHit !== HIT_NONE;
     if (kindHit === HIT_OIL) {
+      scheduleOnRN(emitSound, 'skid');
       policeGap.value -= OIL_GAP_PENALTY;
       skidT.value = SKID_SEC;
       slowT.value = SKID_SLOW_SEC;
@@ -294,6 +304,7 @@ export function useGameEngine(layout: GameLayout) {
         easing: Easing.inOut(Easing.quad),
       });
     } else if (hit) {
+      scheduleOnRN(emitSound, 'crash');
       policeGap.value -= kindHit === HIT_WORKS ? WORKS_GAP_PENALTY : HIT_GAP_PENALTY;
       invulnT.value = HIT_INVULNERABLE_SEC;
       slowT.value = HIT_SLOW_SEC;
@@ -331,6 +342,7 @@ export function useGameEngine(layout: GameLayout) {
     const next = Math.max(0, Math.min(LANE_COUNT - 1, lane.value + dir));
     if (next === lane.value) return;
     lane.value = next;
+    scheduleOnRN(emitSound, 'swish');
     playerX.value = withTiming(next, {
       duration: LANE_CHANGE_MS,
       easing: Easing.out(Easing.cubic),
@@ -342,6 +354,7 @@ export function useGameEngine(layout: GameLayout) {
     if (status.value !== GameStatus.Running || skidT.value > 0) return;
     if (jumpCd.value > 0 || jumpT.value > 0) return;
     jumpT.value = JUMP_DURATION;
+    scheduleOnRN(emitSound, 'jump');
     jumpCd.value = JUMP_COOLDOWN;
   };
 
@@ -349,6 +362,7 @@ export function useGameEngine(layout: GameLayout) {
     'worklet';
     if (status.value !== GameStatus.Ready) return;
     status.value = GameStatus.Running;
+    scheduleOnRN(emitSound, 'start');
     scheduleOnRN(onStarted);
   };
 
@@ -375,6 +389,7 @@ export function useGameEngine(layout: GameLayout) {
     obstacles.value = createObstaclePool();
     setHud(INITIAL_HUD);
     setPhase('running');
+    soundRef.current?.('start');
     status.value = GameStatus.Running;
   }, [
     status, lane, playerX, policeX, policeGap, jumpT, jumpCd, invulnT, slowT,
